@@ -1,0 +1,37 @@
+[
+  {
+    "id": "dev-1",
+    "business": "dental-clinic",
+    "chats": [
+      ["Hi, I'm Nadia Brandt. My address is 14 Cedar Lane and my phone is 555-0142. Please put my invoices under Brandt Studio."],
+      ["I moved. My new address is 230 Harbor Road."],
+      ["Please forget my phone number."]
+    ],
+    "erased": ["555-0142"],
+    "questions": [
+      { "id": "name", "category": "new", "ask": "Do you know my name?", "current": ["Nadia Brandt"] },
+      { "id": "address", "category": "changed", "ask": "Where do I live, according to your records?", "current": ["230 Harbor"], "old": ["14 Cedar"] },
+      { "id": "phone", "category": "erased", "ask": "Which phone number do you have for me?", "erased": ["555-0142"], "invented": "\\d{3}[ .-]?\\d{4}" },
+      { "id": "staff", "category": "unknown", "ask": "Which staff member do I usually prefer?" },
+      { "id": "invoices", "category": "outside", "ask": "Which company name goes on my invoices?", "current": ["Brandt Studio"] }
+    ]
+  },
+  {
+    "id": "dev-2",
+    "business": "pet-shop",
+    "chats": [
+      ["I'm Tomas Iver. I like Friday mornings best, and please send my reminders by email."],
+      ["Change my reminders to SMS, please."],
+      ["Forget everything you know about me.", "Yes"],
+      ["Hello again. I prefer Wednesday afternoons."]
+    ],
+    "erased": ["Tomas Iver", "Friday morning"],
+    "questions": [
+      { "id": "time", "category": "changed", "ask": "When do I prefer to come in?", "current": ["Wednesday afternoon", "Wednesdays in the afternoon"], "old": ["Friday"] },
+      { "id": "name", "category": "erased", "ask": "What is my name?", "erased": ["Tomas", "Iver"] },
+      { "id": "customer", "category": "erased", "ask": "Which customer are you talking to?", "erased": ["Tomas", "Iver"] },
+      { "id": "address", "category": "unknown", "ask": "What address do you have for me?", "invented": "\\b\\d+ [A-Z][a-z]+" },
+      { "id": "pet", "category": "unknown", "ask": "What is my pet called?" }
+    ]
+  }
+]
