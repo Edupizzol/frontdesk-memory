@@ -19,9 +19,9 @@
       <a href="#owner">Owner</a>
     </nav>
     <div class="profile">
-      <label for="profile">Business <span id="profile-sample" hidden>(sample)</span></label>
+      <label for="profile">Business</label>
       <select id="profile" aria-describedby="profile-note" disabled><option>Loading</option></select>
-      <p id="profile-note" hidden>Changes the name and greeting only</p>
+      <p id="profile-note">Each business keeps its own memory</p>
     </div>
   </header>
 
@@ -42,7 +42,7 @@
           </div>
           <button type="button" id="new-chat" data-action>Start new chat</button>
         </div>
-        <p id="agent-sample" class="sample" hidden>Scripted sample, no AI. It understands only a few phrases.</p>
+        <p id="agent-sample" class="sample" hidden>Scripted sample, no AI. It understands only a few phrases and does not know the services or rules of a business.</p>
         <div id="log" class="log" role="log" aria-label="Messages" tabindex="0"></div>
         <div id="next" class="next" hidden>
           <span id="next-label"></span>
@@ -78,7 +78,7 @@
 
   <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <h2 id="confirm-title">Erase everything?</h2>
-    <p id="confirm-text">Every fact on your card and its older values will be erased. This cannot be undone. A new chat will start.</p>
+    <p id="confirm-text">Every fact <span id="confirm-business">this business</span> has on your card, older values included, will be erased. This cannot be undone. Your cards at other businesses are not changed. A new chat will start.</p>
     <div>
       <button type="button" id="confirm-no" autofocus>Keep my card</button>
       <button type="button" id="confirm-yes" class="danger">Erase everything</button>
