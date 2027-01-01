@@ -1,0 +1,15 @@
+{
+  "name": "frontdesk-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Front desk agent memory for small businesses: remembers, corrects and forgets customer facts.",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc",
+    "demo": "node src/demo.ts"
+  },
+  "dependencies": { "@future-agi/omega-memory": "1.17.6" },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
+}
