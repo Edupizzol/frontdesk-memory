@@ -109,6 +109,10 @@ const newChat = () => exclusively(async () => {
 const send = (text) => exclusively(async () => {
   const mine = addEntry("you", "You", text);
   const waiting = addEntry("desk", agentName, "Writing a reply…");
+  // The server may wait for the model's limit per minute to pass.
+  setTimeout(() => {
+    waiting.querySelector("p").textContent = "Still writing. This can take about a minute when many people are asking.";
+  }, 8000);
   try {
     if (!chat) ({ chat } = await ask("/api/chats", {}));
     const { reply, facts: latest } = await ask("/api/messages", { chat, message: text });

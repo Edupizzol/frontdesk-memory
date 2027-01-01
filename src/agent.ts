@@ -2,6 +2,7 @@ import { createProviderFromModel, messageToText, runAgent, tool, type Message, t
 import { calendarPrompt, calendarTools, upcomingText, type CalendarTurn, type Offer } from "./calendar-tools.ts";
 import type { Calendar } from "./calendar.ts";
 import { FACT_FIELDS, type CustomerMemory, type Fact, type FactField, type ForgetResult } from "./customer-memory.ts";
+import { createPatientFetch } from "./rate-limit.ts";
 
 export const DEFAULT_MODEL = "google:gemini-3.5-flash-lite";
 
@@ -284,6 +285,7 @@ function providerFor(model: string): ModelProvider {
     if (!process.env.GEMINI_API_KEY?.trim()) {
       throw new Error("GEMINI_API_KEY is missing. Copy .env.example to .env and put your Gemini API key in it.");
     }
+    return createProviderFromModel(model, { fetch: createPatientFetch() });
   }
   return createProviderFromModel(model);
 }

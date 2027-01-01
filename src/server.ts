@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { FrontDeskAgent } from "./agent.ts";
 import type { Approvals } from "./approvals.ts";
 import { FACT_FIELDS, type CustomerMemory, type FactField } from "./customer-memory.ts";
+import { limitMessage } from "./rate-limit.ts";
 
 /** Each business has its own memory and agent, so a fact told to one cannot reach another. */
 export interface Business {
@@ -149,6 +150,8 @@ export function createFrontDeskServer(parts: FrontDeskParts): Server {
       return (await agent.reply({ customerId, chatId: `${customerId}.chat-${chat}`, message })).text;
     } catch (error) {
       logError(error);
+      const busy = limitMessage(error);
+      if (busy) throw new PublicError(503, busy);
       throw new PublicError(502, "The front desk could not answer. Your message was not lost: try again.");
     }
   }

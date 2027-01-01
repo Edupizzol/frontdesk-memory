@@ -7,6 +7,7 @@ import { createFrontDeskAgent, type FrontDeskAgent } from "./agent.ts";
 import { loadBusinessProfile, profileInstructions } from "./business-profile.ts";
 import { Calendar } from "./calendar.ts";
 import { CustomerMemory } from "./customer-memory.ts";
+import { limitMessage } from "./rate-limit.ts";
 
 const customerId = process.argv[2]?.trim() || "guest";
 const newChatId = () => `chat-${randomUUID().slice(0, 8)}`;
@@ -40,7 +41,7 @@ for await (const line of input) {
     try {
       console.log(`desk> ${(await agent.reply({ customerId, chatId, message })).text}`);
     } catch (error) {
-      console.error(`Could not answer: ${(error as Error).message}`);
+      console.error(`Could not answer: ${limitMessage(error) ?? (error as Error).message}`);
     }
   }
   input.prompt();
