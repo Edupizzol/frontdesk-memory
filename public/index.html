@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Front Desk Memory</title>
+  <meta name="description" content="Chat with a front desk that remembers you, corrects what changed and forgets when you ask.">
+  <meta name="theme-color" content="#17352f">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#message">Skip to the chat</a>
+  <header class="top">
+    <p class="brand">Front Desk Memory</p>
+    <nav aria-label="Views">
+      <a href="#customer" aria-current="page">Customer</a>
+      <a href="#owner">Owner</a>
+    </nav>
+    <div class="profile">
+      <label for="profile">Business <span id="profile-sample" hidden>(sample)</span></label>
+      <select id="profile" aria-describedby="profile-note" disabled><option>Loading</option></select>
+      <p id="profile-note" hidden>Changes the name and greeting only</p>
+    </div>
+  </header>
+
+  <noscript><p class="notice">This page needs JavaScript to chat with the front desk.</p></noscript>
+
+  <main>
+    <div id="load-error" class="notice" role="alert" hidden>
+      <p></p>
+      <button type="button" id="reload">Try again</button>
+    </div>
+
+    <div id="customer-view" class="customer">
+      <section class="chat" aria-labelledby="chat-title">
+        <div class="bar">
+          <div>
+            <h1 id="chat-title" tabindex="-1">Chat</h1>
+            <p id="business-name">Opening the front desk</p>
+          </div>
+          <button type="button" id="new-chat" data-action>Start new chat</button>
+        </div>
+        <p id="agent-sample" class="sample" hidden>Scripted sample, no AI. It understands only a few phrases.</p>
+        <div id="log" class="log" role="log" aria-label="Messages" tabindex="0"></div>
+        <div id="next" class="next" hidden>
+          <span id="next-label"></span>
+          <button type="button" id="next-button" data-action></button>
+        </div>
+        <form id="composer" method="post">
+          <label for="message">Your message</label>
+          <div>
+            <input id="message" maxlength="1000" autocomplete="off" enterkeyhint="send">
+            <button type="submit" data-action>Send</button>
+          </div>
+        </form>
+        <a class="jump" href="#memory-title">See what is remembered (<span id="count">0</span>)</a>
+      </section>
+
+      <section class="card" aria-labelledby="memory-title">
+        <h2 id="memory-title" tabindex="-1">What we remember about you</h2>
+        <p id="memory-status" class="status" role="status"></p>
+        <p id="memory-empty">Opening your card…</p>
+        <ul id="facts"></ul>
+        <button type="button" id="erase-all" class="erase" data-action hidden>Erase everything</button>
+      </section>
+    </div>
+
+    <section id="owner-view" class="owner" aria-labelledby="owner-title" hidden>
+      <h1 id="owner-title" tabindex="-1">Waiting for your approval</h1>
+      <p id="approvals-sample" class="sample" hidden>Sample requests. Your decisions here book nothing and contact nobody.</p>
+      <p id="owner-status" class="status" role="status"></p>
+      <button type="button" id="approvals-retry" hidden>Try again</button>
+      <ul id="approvals"></ul>
+    </section>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <h2 id="confirm-title">Erase everything?</h2>
+    <p id="confirm-text">Every fact on your card and its older values will be erased. This cannot be undone. A new chat will start.</p>
+    <div>
+      <button type="button" id="confirm-no" autofocus>Keep my card</button>
+      <button type="button" id="confirm-yes" class="danger">Erase everything</button>
+    </div>
+  </dialog>
+</body>
+</html>
