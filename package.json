@@ -6,6 +6,7 @@
   "description": "Front desk agent memory for small businesses: remembers, corrects and forgets customer facts.",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
+    "start": "node src/main.ts",
     "test": "node --test",
     "typecheck": "tsc",
     "demo": "node src/demo.ts",
