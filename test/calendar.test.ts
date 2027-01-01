@@ -40,7 +40,7 @@ test("free slots fit inside each opening period and skip lunch, closed days and 
   assert.deepEqual(starts(calendar, TUESDAY, { earliest: "15:00", latest: "16:30" }), ["15:00", "15:40", "16:20"]);
 
   const saturday = calendar.findSlots({ serviceId: "cleaning", date: SATURDAY });
-  assert.deepEqual(saturday, { slots: [], more: false, withinHours: false });
+  assert.deepEqual(saturday, { slots: [], starts: [], more: false, withinHours: false });
   assert.equal(calendar.findSlots({ serviceId: "cleaning", date: TUESDAY, earliest: "19:00" }).withinHours, false);
   const week = calendar.findSlots({ serviceId: "cleaning", date: TUESDAY, toDate: SATURDAY, limit: 6 });
   assert.deepEqual(week.slots.map(({ weekday, time }) => `${weekday} ${time}`), [
@@ -217,4 +217,15 @@ test("one customer cannot fill the calendar", (t) => {
   }
   assert.deepEqual(calendar.book("ana", "cleaning", "2027-01-06", "10:00"), { status: "too_many_appointments" });
   booked(calendar.book("bob", "cleaning", "2027-01-06", "10:00"));
+});
+
+test("every free start is reported, including those between the suggestions", (t) => {
+  const { calendar } = setup(t);
+  const free = (more = {}) => calendar.findSlots({ serviceId: "cleaning", date: TUESDAY, ...more }).starts.map(({ from, to }) => `${from.time}-${to.time}`);
+  assert.deepEqual(free(), ["08:00-11:20", "13:30-17:20"]);
+  calendar.book("ana", "cleaning", TUESDAY, "09:00");
+  calendar.book("bob", "cleaning", TUESDAY, "10:20");
+  assert.deepEqual(free(), ["08:00-08:20", "09:40-09:40", "11:00-11:20", "13:30-17:20"]);
+  assert.deepEqual(free({ earliest: "08:10", latest: "09:30" }), ["08:10-08:20"]);
+  for (const time of ["08:20", "09:40", "11:20"]) assert.equal(calendar.book("cy", "cleaning", TUESDAY, time).status, "booked", time);
 });

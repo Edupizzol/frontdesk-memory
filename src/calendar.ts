@@ -46,8 +46,17 @@ export interface SlotSearch {
   limit?: number;
 }
 
+/** Any start from one time to the other is free, both included. */
+export interface FreeStarts {
+  from: Slot;
+  to: Slot;
+}
+
 export interface SlotResult {
+  /** Suggestions, which follow one another without gaps. */
   slots: Slot[];
+  /** Every free start, so a time that is not among the suggestions is not taken for a busy one. */
+  starts: FreeStarts[];
   /** True when there are free slots beyond the ones returned. */
   more: boolean;
   /** False when the business is never open for this service at the times asked, whether busy or not. */
@@ -61,12 +70,18 @@ export type Refusal =
   | { status: "outside_hours"; ownerMayApprove: boolean }
   | { status: "taken" };
 
+/** The time is free, but customerChose said no, so nothing changed. */
+export type NotChosen = { status: "not_chosen"; start: number };
+/** Decides whether the customer really asked for this start. The model's word is not enough. */
+export type CustomerChose = (start: number) => boolean;
+
 export type BookResult =
   | { status: "booked" | "already_booked"; appointment: Appointment }
   | { status: "too_many_appointments" }
+  | NotChosen
   | Refusal;
 export type NotChangeable = { status: "not_found" } | { status: "already_started" };
-export type RescheduleResult = { status: "rescheduled"; appointment: Appointment } | NotChangeable | Refusal;
+export type RescheduleResult = { status: "rescheduled"; appointment: Appointment } | NotChangeable | NotChosen | Refusal;
 export type CancelResult = { status: "cancelled"; appointment: Appointment } | NotChangeable;
 
 /**
@@ -100,7 +115,6 @@ export class Calendar {
     return this.#zone.toLocal(this.#clock());
   }
 
-  /** Free slots that follow one another without gaps. Other starts may also be free: `book` accepts any that fits. */
   findSlots({ serviceId, date, toDate = date, earliest, latest, limit = 6 }: SlotSearch): SlotResult {
     const length = this.#service(serviceId).durationMinutes * MINUTE;
     this.#checkDate(date);
@@ -116,7 +130,7 @@ export class Calendar {
     const soonest = Math.ceil(this.#clock() / ROUND_TO) * ROUND_TO;
     // Over several days, each one gets a share, or the first day would use up the whole limit.
     const perDay = Math.max(2, Math.ceil(limit / days));
-    const result: SlotResult = { slots: [], more: false, withinHours: false };
+    const result: SlotResult = { slots: [], starts: [], more: false, withinHours: false };
     for (let day = date; day <= toDate; day = addDays(day, 1)) {
       let found = 0;
       for (const { opens, closes } of this.#openPeriods(day)) {
@@ -130,13 +144,19 @@ export class Calendar {
             start = Date.parse(clash.end);
             continue;
           }
-          if (found === perDay || result.slots.length === limit) {
-            result.more = true;
-            break;
+          const next = Math.min(...busy.map((held) => Date.parse(held.start)).filter((begins) => begins >= start + length));
+          const end = Math.min(last, next - length);
+          result.starts.push({ from: this.#slot(start), to: this.#slot(end) });
+          for (; start <= end; start += length) {
+            if (found === perDay || result.slots.length === limit) {
+              result.more = true;
+              break;
+            }
+            result.slots.push(this.#slot(start));
+            found++;
           }
-          result.slots.push({ start, ...this.#zone.toLocal(start) });
-          found++;
-          start += length;
+          // Past this stretch, either the day is over or the next appointment is in the way.
+          start = end + 1;
         }
       }
     }
@@ -149,10 +169,10 @@ export class Calendar {
     const appointments = this.#load();
     return starts
       .filter((start) => !this.#refuse(appointments, start, start + length))
-      .map((start) => ({ start, ...this.#zone.toLocal(start) }));
+      .map((start) => this.#slot(start));
   }
 
-  book(customerId: string, serviceId: string, date: string, time: string): BookResult {
+  book(customerId: string, serviceId: string, date: string, time: string, customerChose: CustomerChose = () => true): BookResult {
     requireCustomer(customerId);
     const length = this.#service(serviceId).durationMinutes * MINUTE;
     const appointments = this.#load();
@@ -165,6 +185,7 @@ export class Calendar {
     const refusal = this.#refuse(appointments, start, start + length);
     if (refusal) return refusal;
     if (this.upcoming(customerId).length >= MAX_UPCOMING) return { status: "too_many_appointments" };
+    if (!customerChose(start)) return { status: "not_chosen", start };
 
     const appointment = { id: newId(appointments), customerId, serviceId, ...times(start, length) };
     this.#save([...appointments, appointment]);
@@ -172,7 +193,7 @@ export class Calendar {
   }
 
   /** Moves an appointment, keeping its service and length. When the new time is refused, nothing changes. */
-  reschedule(customerId: string, appointmentId: string, date: string, time: string): RescheduleResult {
+  reschedule(customerId: string, appointmentId: string, date: string, time: string, customerChose: CustomerChose = () => true): RescheduleResult {
     const appointments = this.#load();
     const old = this.#ownToChange(appointments, customerId, appointmentId);
     if ("status" in old) return old;
@@ -181,6 +202,7 @@ export class Calendar {
     const others = appointments.filter((held) => held !== old);
     const refusal = this.#refuse(others, start, start + length);
     if (refusal) return refusal;
+    if (!customerChose(start)) return { status: "not_chosen", start };
 
     const moved = { ...old, ...times(start, length) };
     this.#save([...others, moved]);
@@ -226,6 +248,10 @@ export class Calendar {
       return { status: "outside_hours", ownerMayApprove: this.ownerMayApproveOutsideHours };
     }
     return findClash(appointments, start, end) && { status: "taken" };
+  }
+
+  #slot(start: number): Slot {
+    return { start, ...this.#zone.toLocal(start) };
   }
 
   #openPeriods(date: string): { opens: number; closes: number }[] {
