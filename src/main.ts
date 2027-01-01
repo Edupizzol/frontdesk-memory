@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFrontDeskAgent, type FrontDeskAgent } from "./agent.ts";
-import { createSampleApprovals } from "./approvals.ts";
+import { ApprovalQueue, createSampleApprovals } from "./approvals.ts";
 import { profileInstructions, type BusinessProfile } from "./business-profile.ts";
 import { loadBusinessProfiles } from "./business-profiles.ts";
 import { Calendar } from "./calendar.ts";
@@ -12,10 +12,10 @@ import { CustomerMemory } from "./customer-memory.ts";
 import { createSampleAgent } from "./sample-agent.ts";
 import { createFrontDeskServer } from "./server.ts";
 
-/** One agent per business, with that business's own memory and calendar. */
-function createAgent(profile: BusinessProfile, memory: CustomerMemory, calendar: Calendar, hasKey: boolean): FrontDeskAgent {
-  if (!hasKey) return createSampleAgent(memory, calendar);
-  return createFrontDeskAgent({ memory, calendar, businessName: profile.name, instructions: profileInstructions(profile) });
+/** One agent per business, with that business's own memory, calendar and requests to the owner. */
+function createAgent(profile: BusinessProfile, memory: CustomerMemory, calendar: Calendar, approvals: ApprovalQueue, hasKey: boolean): FrontDeskAgent {
+  if (!hasKey) return createSampleAgent(memory, calendar, approvals);
+  return createFrontDeskAgent({ memory, calendar, approvals, businessName: profile.name, instructions: profileInstructions(profile) });
 }
 
 function start(): void {
@@ -31,13 +31,17 @@ function start(): void {
     // A file for each business, so no query can reach another one's customers.
     const memory = new CustomerMemory(join(memoryDir, `memory-${profile.id}.json`));
     const calendar = new Calendar(profile, join(memoryDir, `calendar-${profile.id}.json`));
-    return { id: profile.id, name: profile.name, memory, agent: createAgent(profile, memory, calendar, hasKey) };
+    const queue = new ApprovalQueue({ profile, calendar, memory, filePath: join(memoryDir, `approvals-${profile.id}.json`) });
+    return {
+      id: profile.id, name: profile.name, memory,
+      agent: createAgent(profile, memory, calendar, queue, hasKey),
+      approvals: hasKey ? queue : createSampleApprovals(),
+    };
   });
 
   const server = createFrontDeskServer({
     businesses,
     agentIsSample: !hasKey,
-    approvals: createSampleApprovals(),
     secureCookie: process.env.SECURE_COOKIE === "1",
   });
   server.on("error", fail);

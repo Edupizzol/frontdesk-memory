@@ -85,6 +85,7 @@
       <section aria-labelledby="owner-title">
         <h1 id="owner-title" tabindex="-1">Waiting for your approval</h1>
         <p id="approvals-sample" class="sample" hidden>Sample requests. Your decisions here book nothing and contact nobody.</p>
+        <p id="approvals-note" class="sample" hidden>Approving a time books it at once, if it is still free. Customers see your decision when they ask the front desk.</p>
         <p id="owner-status" class="status" role="status"></p>
         <button type="button" id="approvals-retry" hidden>Try again</button>
         <ul id="approvals"></ul>
@@ -95,7 +96,7 @@
 
   <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <h2 id="confirm-title">Erase everything?</h2>
-    <p id="confirm-text">Every fact <span id="confirm-business">this business</span> remembers about you, older values included, will be erased, along with your past appointments there. This cannot be undone. Upcoming appointments stay until you cancel them. Other businesses keep what they remember. A new chat will start.</p>
+    <p id="confirm-text">Every fact <span id="confirm-business">this business</span> remembers about you, older values included, will be erased, along with your past appointments and your requests to the owner there. This cannot be undone. Upcoming appointments stay until you cancel them. Other businesses keep what they remember. A new chat will start.</p>
     <div>
       <button type="button" id="confirm-no" autofocus>Keep everything</button>
       <button type="button" id="confirm-yes" class="danger">Erase everything</button>

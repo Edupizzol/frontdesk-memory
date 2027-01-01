@@ -6,9 +6,9 @@ Built for [Future AGI Hacks](https://spaces.geekroom.co.in/hackathons/future-agi
 
 ## Status
 
-Works and is tested: the customer memory, the business profiles, the calendar, the chat agent with scripted model replies, and the web page that connects them.
+Works and is tested: the customer memory, the business profiles, the calendar, the owner approvals, the chat agent with scripted model replies, and the web page that connects them.
 
-Not done yet: real owner approvals (the Owner view shows labelled sample requests), Future AGI tracing and a public deploy. **The agent has not been tested with the live Gemini model.**
+Not done yet: a sign-in for the Owner view, Future AGI tracing and a public deploy. **The live Gemini model has been tried only in a few hand-run conversations with fictional customers.**
 
 ## Run it
 
@@ -21,9 +21,9 @@ npm start
 
 Open http://127.0.0.1:3000. Choose a business, tell it something, change it, start a new chat, then ask it to forget.
 
-**Without an API key** the page uses a scripted sample, labelled as such. It writes to the real memory but understands only a few phrases: it does not know the services or rules of a business and cannot book.
+**Without an API key** the page uses a scripted sample, labelled as such. It writes to the real memory but understands only a few phrases: it does not know the services or rules of a business and cannot book. The Owner view then shows sample requests, also labelled.
 
-**With a Gemini API key** the page uses the AI agent. Copy `.env.example` to `.env` and put the key in `GEMINI_API_KEY`. Each message, recent chat, and the customer's stored facts and upcoming appointments are then sent to Google.
+**With a Gemini API key** the page uses the AI agent. Copy `.env.example` to `.env` and put the key in `GEMINI_API_KEY`. Each message, recent chat, and the customer's stored facts, upcoming appointments and latest requests to the owner are then sent to Google.
 
 `npm test` and `npm run demo` need no key and call no model.
 
@@ -31,7 +31,7 @@ Open http://127.0.0.1:3000. Choose a business, tell it something, change it, sta
 
 Each `.json` file in `profiles/` is one business, with its services, hours and rules. All are loaded on startup, and an invalid one stops it with an error that names the file and the field.
 
-Each business has its own agent, memory file (`.data/memory-<id>.json`) and calendar file (`.data/calendar-<id>.json`). What a customer tells one business cannot be seen, recalled or erased through another, so "Erase everything" applies only to the chosen business.
+Each business has its own agent, memory file (`.data/memory-<id>.json`), calendar file (`.data/calendar-<id>.json`) and approvals file (`.data/approvals-<id>.json`). What a customer tells one business cannot be seen, recalled or erased through another, so "Erase everything" applies only to the chosen business.
 
 ## How memory works
 
@@ -57,11 +57,29 @@ No results yet: the daily limit of the Gemini free tier stopped the first run.
 The agent finds free times, books, moves and cancels. Code, not the model, checks opening hours, service length and conflicts, so two customers cannot take the same time.
 
 - A customer can see and change only their own appointments.
-- A time outside opening hours is never booked.
+- A time outside opening hours is booked only if the profile allows asking the owner and the owner approves it.
 - "Erase everything" also erases past appointments. Upcoming ones stay until the customer cancels them.
 - Each business takes one appointment at a time.
 
 The calendar file is not encrypted. It holds a customer id, the service and the times, and no facts about the person.
+
+## Owner approval
+
+A profile lists in `ownerApproval` what the owner may grant: `discount`, `out_of_hours`, both or none. What is not listed is refused.
+
+- **Ask:** the agent leaves a request in the approvals file, which survives a restart, and tells the customer it is pending. Nothing else changes. The customer can ask later how it stands, or withdraw it.
+- **Decide:** the owner approves or declines in the Owner view. The model has no tool that decides, so nothing written in the chat can approve a request.
+- **Approve a time:** code checks again that it is free and still to come, then books it. If not, nothing is booked and the owner reads why.
+- **Approve a discount:** only the decision is recorded. The owner settles the amount with the customer.
+- **Once:** a second decision on the same request changes nothing.
+
+Customers are not notified. They hear the decision when they ask the front desk.
+
+"Erase everything" also erases the customer's requests, pending ones included, so the owner can no longer approve them. A time already approved is an appointment and stays. Erasing a single fact keeps the requests but removes their free text, which might quote it. The name the owner sees is read from the customer memory each time and never copied into a request.
+
+The approvals file is not encrypted. It holds a customer id, what was asked, and a few words about a discount.
+
+**The Owner view has no sign-in.** Anyone who can open the page can read every request, with the customer's name, and approve or decline it. Put it behind a sign-in before serving the page to the public.
 
 ## Known limits
 
