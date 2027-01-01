@@ -14,7 +14,10 @@ let facts = [];
 let chat = 0;
 let busy = false;
 let agentName = "Front desk";
-let profiles = [];
+let businesses = [];
+let business;
+/** Goes up each time a business is chosen, so work begun before that can be told apart. */
+let visit = 0;
 /** What the visitor has tried so far, used only to suggest the next step. */
 const tried = { changed: false, asked: false, forgot: false };
 
@@ -43,14 +46,32 @@ async function api(path, body) {
   return data;
 }
 
+/**
+ * A request about the selected business. If the visitor chooses a business before the answer arrives, the
+ * promise never settles, so the waiting code stops there and no late reply or error shows up in the wrong place.
+ */
+function ask(path, body) {
+  const asked = visit;
+  const request = body
+    ? api(path, { ...body, business: business.id })
+    : api(`${path}?business=${encodeURIComponent(business.id)}`);
+  return new Promise((resolve, reject) => {
+    request.then(
+      (data) => { if (asked === visit) resolve(data); },
+      (error) => { if (asked === visit) reject(error); },
+    );
+  });
+}
+
 /** One action at a time. aria-disabled keeps keyboard focus, which the disabled attribute would drop. */
 async function exclusively(task) {
   if (busy) return;
+  const begun = visit;
   setBusy(true);
   try {
     await task();
   } finally {
-    setBusy(false);
+    if (begun === visit) setBusy(false);
   }
 }
 
@@ -68,13 +89,11 @@ function addEntry(kind, author, text, ...extra) {
   return entry;
 }
 
-const selectedProfile = () => profiles.find((profile) => profile.id === $("profile").value);
-
 async function openChat() {
-  ({ chat } = await api("/api/chats", {}));
+  ({ chat } = await ask("/api/chats", {}));
   $("log").replaceChildren();
   $("chat-title").textContent = `Chat ${chat}`;
-  addEntry("desk", agentName, selectedProfile()?.greeting ?? "How can the front desk help?");
+  addEntry("desk", agentName, `Welcome to ${business.name}. How can the front desk help?`);
   showFacts(facts);
 }
 
@@ -91,8 +110,8 @@ const send = (text) => exclusively(async () => {
   const mine = addEntry("you", "You", text);
   const waiting = addEntry("desk", agentName, "Writing a reply…");
   try {
-    if (!chat) ({ chat } = await api("/api/chats", {}));
-    const { reply, facts: latest } = await api("/api/messages", { chat, message: text });
+    if (!chat) ({ chat } = await ask("/api/chats", {}));
+    const { reply, facts: latest } = await ask("/api/messages", { chat, message: text });
     waiting.remove();
     addEntry("desk", agentName, reply);
     if (/remember|know/i.test(text)) tried.asked = true;
@@ -169,7 +188,7 @@ function showFacts(latest, before) {
 }
 
 async function forget(field, label) {
-  const result = await api("/api/forget", { field });
+  const result = await ask("/api/forget", { field });
   showFacts(result.facts, facts);
   // The button that was pressed is gone, so focus moves to the card title.
   $("memory-title").focus();
@@ -184,7 +203,7 @@ const eraseFact = (field, label) => exclusively(() => forget(field, label).catch
 
 const eraseEverything = () => exclusively(async () => {
   try {
-    await forget("everything", "Everything");
+    await forget("everything", `Everything on your ${business.name} card`);
   } catch (error) {
     return showEraseError(error);
   }
@@ -260,27 +279,62 @@ function showView() {
 
 async function start() {
   $("load-error").hidden = true;
+  // No other business can be chosen while the list itself is loading.
+  $("profile").disabled = true;
   try {
-    const state = await api("/api/state");
-    facts = state.facts;
-    profiles = state.profiles.items;
-    agentName = state.agentIsSample ? "Scripted sample" : "Front desk";
-    $("agent-sample").hidden = !state.agentIsSample;
-    $("profile-sample").hidden = $("profile-note").hidden = !state.profiles.sample;
-    $("profile").replaceChildren(...profiles.map(({ id, name }) => element("option", { value: id, text: name })));
-    $("profile").disabled = false;
-    showProfile();
+    const { agentIsSample, items } = await api("/api/businesses");
+    businesses = items;
+    agentName = agentIsSample ? "Scripted sample" : "Front desk";
+    $("agent-sample").hidden = !agentIsSample;
+    $("profile").replaceChildren(...businesses.map(({ id, name }) => element("option", { value: id, text: name })));
+  } catch (error) {
+    return showLoadError(error);
+  }
+  const wanted = business?.id ?? savedBusiness();
+  business = businesses.find(({ id }) => id === wanted) ?? businesses[0];
+  $("profile").value = business.id;
+  $("profile").disabled = false;
+  await openBusiness();
+}
+
+/** Clears what belongs to the previous business before asking for the new one's card. */
+async function openBusiness() {
+  Object.assign(tried, { changed: false, asked: false, forgot: false });
+  $("load-error").hidden = true;
+  $("business-name").textContent = $("confirm-business").textContent = business.name;
+  chat = 0;
+  $("chat-title").textContent = "Chat";
+  $("log").replaceChildren();
+  showFacts([]);
+  $("next").hidden = true;
+  $("memory-empty").textContent = "Opening your card…";
+  try {
+    ({ facts } = await ask("/api/state"));
     await openChat();
   } catch (error) {
-    $("memory-empty").textContent = "Your card could not be opened.";
-    $("load-error").firstElementChild.textContent = error.message;
-    $("load-error").hidden = false;
+    showLoadError(error);
   }
 }
 
-function showProfile() {
-  const profile = selectedProfile();
-  if (profile) $("business-name").textContent = profile.name;
+function showLoadError(error) {
+  $("memory-empty").textContent = "Your card could not be opened.";
+  $("load-error").firstElementChild.textContent = error.message;
+  $("load-error").hidden = false;
+}
+
+// Storage can be blocked by the browser. The choice is then just not kept across a reload.
+function savedBusiness() {
+  try {
+    return localStorage.getItem("business");
+  } catch {
+    return null;
+  }
+}
+
+function saveBusiness() {
+  try {
+    localStorage.setItem("business", business.id);
+  } catch {}
 }
 
 $("composer").addEventListener("submit", (event) => {
@@ -295,10 +349,13 @@ $("next-button").addEventListener("click", () => {
   else send($("next-button").textContent);
 });
 $("new-chat").addEventListener("click", newChat);
-// A greeting belongs to a business, so choosing another one opens a new chat.
 $("profile").addEventListener("change", () => {
-  showProfile();
-  exclusively(() => openChat().catch((error) => addEntry("failed", "Not started", error.message)));
+  business = businesses.find(({ id }) => id === $("profile").value);
+  saveBusiness();
+  visit++;
+  // An action still waiting belongs to the previous business and must not hold up this one.
+  busy = false;
+  exclusively(openBusiness);
 });
 $("erase-all").addEventListener("click", () => { if (!busy) $("confirm").showModal(); });
 $("confirm-no").addEventListener("click", () => $("confirm").close());
