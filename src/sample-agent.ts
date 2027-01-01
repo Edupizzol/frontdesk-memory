@@ -1,4 +1,4 @@
-// A scripted stand-in with no AI, used until the real agent is plugged in. It matches a few phrases
+// A scripted stand-in with no AI, used when there is no API key. It matches a few phrases
 // and writes to the real memory, so the memory panel can be tried. The interface labels it as a sample.
 import type { CustomerMemory, FactField } from "./customer-memory.ts";
 import type { FrontDeskAgent } from "./agent.ts";

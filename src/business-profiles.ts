@@ -1,22 +1,16 @@
-// Sample data. Issue 2 replaces createSampleProfiles with real profiles behind the same interface.
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { loadBusinessProfile, type BusinessProfile } from "./business-profile.ts";
 
-export interface BusinessProfile {
-  id: string;
-  name: string;
-  greeting: string;
-}
-
-export interface BusinessProfiles {
-  /** Shown in the interface: sample profiles change the name and greeting, not how the agent behaves. */
-  sample: boolean;
-  list(): Promise<BusinessProfile[]>;
-}
-
-export function createSampleProfiles(): BusinessProfiles {
-  const profiles: BusinessProfile[] = [
-    { id: "pet-shop", name: "Biscuit Pet Shop", greeting: "Welcome to Biscuit Pet Shop. How can the front desk help?" },
-    { id: "dental-clinic", name: "Harbor Dental", greeting: "Welcome to Harbor Dental. How can the front desk help?" },
-    { id: "bike-repair", name: "Spoke Street Bikes", greeting: "Welcome to Spoke Street Bikes. How can the front desk help?" },
-  ];
-  return { sample: true, list: async () => profiles };
+/** Every .json profile in a folder, in file name order. Throws if any is invalid, so none is skipped unnoticed. */
+export function loadBusinessProfiles(dir: string): BusinessProfile[] {
+  const profiles = new Map<string, BusinessProfile>();
+  for (const name of readdirSync(dir).filter((file) => file.endsWith(".json")).sort()) {
+    const profile = loadBusinessProfile(join(dir, name));
+    // The id names the memory file, so two businesses with one id would share their customers' facts.
+    if (profiles.has(profile.id)) throw new Error(`Business profile ${join(dir, name)}: id "${profile.id}" is already used by another profile`);
+    profiles.set(profile.id, profile);
+  }
+  if (!profiles.size) throw new Error(`No business profiles (.json files) in ${dir}`);
+  return [...profiles.values()];
 }

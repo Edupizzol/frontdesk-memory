@@ -5,24 +5,33 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { messageToText, type ModelRequest } from "@future-agi/omega-core";
-import { scriptedModel, type ScriptedTurn } from "@future-agi/omega-core/testing";
+import { installNetworkGuard, scriptedModel, type ScriptedTurn } from "@future-agi/omega-core/testing";
 import { createFrontDeskAgent, type FrontDeskAgent } from "../src/agent.ts";
 import { createSampleApprovals } from "../src/approvals.ts";
-import { createSampleProfiles } from "../src/business-profiles.ts";
+import { profileInstructions, type BusinessProfile } from "../src/business-profile.ts";
+import { loadBusinessProfiles } from "../src/business-profiles.ts";
 import { CustomerMemory } from "../src/customer-memory.ts";
 import { createSampleAgent } from "../src/sample-agent.ts";
 import { createFrontDeskServer } from "../src/server.ts";
 
-async function open(t: TestContext, createAgent: (memory: CustomerMemory) => FrontDeskAgent = createSampleAgent) {
+installNetworkGuard();
+
+const PET_SHOP = "pet-shop";
+const CLINIC = "dental-clinic";
+const profiles = loadBusinessProfiles(fileURLToPath(new URL("../profiles/", import.meta.url)));
+type CreateAgent = (memory: CustomerMemory, profile: BusinessProfile) => FrontDeskAgent;
+
+async function open(t: TestContext, createAgent: CreateAgent = createSampleAgent) {
   const dir = mkdtempSync(join(tmpdir(), "frontdesk-web-"));
-  const memory = new CustomerMemory(join(dir, "memory.json"));
   const errors: unknown[] = [];
   const server = createFrontDeskServer({
-    memory,
-    agent: createAgent(memory),
+    businesses: profiles.map((profile) => {
+      const memory = new CustomerMemory(join(dir, `${profile.id}.json`));
+      return { id: profile.id, name: profile.name, memory, agent: createAgent(memory, profile) };
+    }),
     agentIsSample: createAgent === createSampleAgent,
-    profiles: createSampleProfiles(),
     approvals: createSampleApprovals(),
     logError: (error) => errors.push(error),
   });
@@ -35,19 +44,21 @@ async function open(t: TestContext, createAgent: (memory: CustomerMemory) => Fro
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, errors };
 }
 
+/** Talks to the pet shop unless a request names another business. */
 async function visitor(url: string) {
-  const first = await fetch(`${url}/api/state`);
-  const setCookie = first.headers.get("set-cookie") ?? "";
+  const state = (business: string, headers = {}) => fetch(`${url}/api/state?business=${business}`, { headers });
+  const setCookie = (await state(PET_SHOP)).headers.get("set-cookie") ?? "";
   const cookie = setCookie.split(";")[0]!;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(url + path, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: url, Cookie: cookie, ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: typeof body === "string" ? body : JSON.stringify(Array.isArray(body) || body === null ? body : { business: PET_SHOP, ...(body as object) }),
     });
-  const say = async (message: string, chat = 1) => (await post("/api/messages", { chat, message })).json();
-  const facts = async () => (await (await fetch(`${url}/api/state`, { headers: { Cookie: cookie } })).json()).facts;
-  return { setCookie, cookie, post, say, facts };
+  const say = async (message: string, chat = 1, business = PET_SHOP) => (await post("/api/messages", { business, chat, message })).json();
+  const facts = async (business = PET_SHOP) => (await (await state(business, { Cookie: cookie })).json()).facts;
+  const startChat = async (business = PET_SHOP) => (await (await post("/api/chats", { business })).json()).chat;
+  return { setCookie, cookie, post, say, facts, startChat };
 }
 
 /** fetch tidies the path before sending it, so traversal needs a raw request. */
@@ -71,7 +82,7 @@ test("visitors cannot read or erase each other's memory", async (t) => {
 
   // Naming another customer in the body or the address has no effect.
   await bob.post("/api/forget", { field: "everything", customerId: ana.cookie.split("=")[1] });
-  await fetch(`${url}/api/state?customerId=${ana.cookie.split("=")[1]}`, { headers: { Cookie: bob.cookie } });
+  await fetch(`${url}/api/state?business=${PET_SHOP}&customerId=${ana.cookie.split("=")[1]}`, { headers: { Cookie: bob.cookie } });
   assert.equal((await ana.facts())[0].value, "12 Palm Street");
 });
 
@@ -88,11 +99,10 @@ test("agents get an id that is not the cookie, and chats never collide between v
 test("a fact shows its chat, a change replaces it, and a new chat gets a new number", async (t) => {
   const { url } = await open(t);
   const ana = await visitor(url);
-  const startChat = async () => (await (await ana.post("/api/chats", {})).json()).chat;
-  assert.equal(await startChat(), 1);
-  assert.equal(await startChat(), 1, "a chat without messages is reused");
+  assert.equal(await ana.startChat(), 1);
+  assert.equal(await ana.startChat(), 1, "a chat without messages is reused");
   await ana.say("I live at 12 Palm Street", 1);
-  assert.equal(await startChat(), 2);
+  assert.equal(await ana.startChat(), 2);
   const { facts } = await ana.say("I moved to 80 Lake Avenue", 2);
   assert.deepEqual(facts.map((fact: any) => [fact.field, fact.value, fact.chat]), [["address", "80 Lake Avenue", 2]]);
 });
@@ -150,7 +160,7 @@ test("an agent failure gives a plain message and leaks nothing", async (t) => {
   assert.equal(response.status, 502);
   assert.doesNotMatch(await response.text(), /sk-123|secret/);
   assert.equal(errors.length, 1);
-  assert.equal((await fetch(`${url}/api/state`)).status, 200);
+  assert.equal((await fetch(`${url}/api/state?business=${PET_SHOP}`)).status, 200);
 });
 
 test("a sample approval can be decided once", async (t) => {
@@ -182,4 +192,71 @@ test("a fact erased with the button is not sent to the model again through the c
   assert.deepEqual([erased.erased, erased.verified], [1, true]);
   assert.equal((await ana.say("Where do I live?")).reply, "I don't know.");
   assert.doesNotMatch(requests.at(-1)!, /Palm Street/);
+});
+
+test("a fact told to one business cannot be seen, recalled or erased through another", async (t) => {
+  const { url } = await open(t);
+  const ana = await visitor(url);
+  await ana.say("I live at 12 Palm Street", 1, PET_SHOP);
+  assert.deepEqual(await ana.facts(CLINIC), []);
+  const answer = await ana.say("What do you remember about me?", 1, CLINIC);
+  assert.deepEqual([answer.reply, answer.facts], ["I have nothing about you yet.", []]);
+
+  await ana.say("I live at 80 Lake Avenue", 1, CLINIC);
+  await ana.say("Forget everything", 1, CLINIC);
+  await ana.say("My name is Ana", 1, CLINIC);
+  const erased = await (await ana.post("/api/forget", { business: CLINIC, field: "everything" })).json();
+  assert.deepEqual([erased.erased, erased.verified, erased.facts], [1, true, []]);
+  assert.deepEqual((await ana.facts(PET_SHOP)).map((fact: any) => fact.value), ["12 Palm Street"]);
+});
+
+test("each business counts its own chats", async (t) => {
+  const { url } = await open(t);
+  const ana = await visitor(url);
+  assert.equal(await ana.startChat(PET_SHOP), 1);
+  await ana.say("hello", 1, PET_SHOP);
+  assert.equal(await ana.startChat(PET_SHOP), 2);
+  assert.equal(await ana.startChat(CLINIC), 1);
+  assert.equal(await ana.startChat(PET_SHOP), 2, "coming back reuses the chat with no messages");
+});
+
+test("refuses a missing or unknown business everywhere and stores nothing", async (t) => {
+  const { url, errors } = await open(t);
+  const ana = await visitor(url);
+  for (const business of [undefined, null, "", "bike-repair", "../pet-shop", "__proto__", 1, [PET_SHOP]]) {
+    for (const [path, body] of [["/api/chats", {}], ["/api/messages", { chat: 1, message: "My name is Ana" }], ["/api/forget", { field: "name" }]] as const) {
+      const response = await ana.post(path, { ...body, business });
+      assert.equal(response.status, 400, `${path} ${business}`);
+      assert.match((await response.json()).error, /^Unknown business/);
+    }
+  }
+  for (const query of ["", "?business=", "?business=bike-repair"]) {
+    const response = await fetch(`${url}/api/state${query}`);
+    assert.deepEqual([response.status, response.headers.get("set-cookie")], [400, null]);
+  }
+  for (const { id } of profiles) assert.deepEqual(await ana.facts(id), []);
+  assert.deepEqual(errors, []);
+});
+
+test("the model gets the chosen business's services and rules, and only its facts", async (t) => {
+  const models = new Map(profiles.map(({ id }) => [id, scriptedModel({
+    turns: [{ toolCalls: [{ id: "call-1", name: "remember", arguments: { field: "name", value: `Ana of ${id}` } }] } as ScriptedTurn, "Saved.", "Hello."],
+  })]));
+  const customers = new Set<string>();
+  const { url } = await open(t, (memory, profile) => {
+    const agent = createFrontDeskAgent({ memory, businessName: profile.name, instructions: profileInstructions(profile), provider: models.get(profile.id)! });
+    return { ...agent, reply: (input) => { customers.add(input.customerId); return agent.reply(input); } };
+  });
+  const ana = await visitor(url);
+  const promptOf = async (business: string) => {
+    await ana.say("I am Ana", 1, business);
+    await ana.say("What do you offer?", 1, business);
+    return models.get(business)!.requests.at(-1)!.messages.map((message) => messageToText(message)).join("\n");
+  };
+  const [shop, clinic] = [await promptOf(PET_SHOP), await promptOf(CLINIC)];
+  assert.match(shop, /Button and Biscuit Pet Shop[^]*Bath and haircut \(90 min\)[^]*Not available: out-of-hours[^]*Ana of pet-shop/);
+  assert.doesNotMatch(shop, /Cleaning|Ana of dental-clinic/);
+  assert.match(clinic, /Paper Lantern Dental Clinic[^]*Cleaning \(40 min\)[^]*exam results[^]*Ana of dental-clinic/);
+  assert.doesNotMatch(clinic, /haircut|Ana of pet-shop/);
+  assert.equal(customers.size, 1, "the business does not change the customer id");
 });
