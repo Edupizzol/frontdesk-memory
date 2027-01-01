@@ -5,19 +5,19 @@
   font-display: swap;
 }
 
-/* One green hue from the background to the text. Orange is kept for remembered facts and the suggested step. */
+/* Black and greys with a little warmth, from the background to the text. Gold is kept for remembered facts and the suggested step. */
 :root {
   color-scheme: dark;
-  --ground: #04110e;
-  --panel: #082019;
-  --field: #0d2e25;
-  --line: #24594b;
-  --text: #e9f6f2;
-  --soft: #a9cfc4;
-  --fact: #ffb765;
-  --main: #f28615;
-  --on-main: #1d0e00;
-  --danger: #ffab99;
+  --ground: #080605;
+  --panel: #15100b;
+  --field: #241b12;
+  --line: #503f28;
+  --text: #f7f2e6;
+  --soft: #cdbda4;
+  --fact: #f7cf5e;
+  --main: #e3b02c;
+  --on-main: #1a1200;
+  --danger: #ff9f8f;
   --out: cubic-bezier(.22, 1, .36, 1);
   --side: clamp(1rem, 4vw, 3.5rem);
   font: 1rem/1.5 "Schibsted Grotesk", system-ui, sans-serif;
@@ -35,7 +35,7 @@ body {
   background:
     url("/grain.png"),
     radial-gradient(ellipse 75vw 85svh at 72% 46%,
-      oklch(33% .07 172 / .95), oklch(28% .055 172 / .75) 30%, oklch(21% .035 172 / .4) 60%, oklch(17% .02 172 / .12) 82%, transparent 100%)
+      oklch(25% .045 62 / .95), oklch(20% .034 62 / .75) 30%, oklch(14% .02 62 / .4) 60%, oklch(10% .01 62 / .12) 82%, transparent 100%)
     fixed var(--ground);
 }
 #shape { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
@@ -106,7 +106,7 @@ main { flex: 1; display: flex; flex-direction: column; padding: 0 var(--side) 1.
   padding: 1rem;
   border-radius: 14px;
   background: var(--panel);
-  box-shadow: 0 1.5rem 3.5rem oklch(10% .04 172 / .6);
+  box-shadow: 0 1.5rem 3.5rem oklch(4% .01 62 / .6);
   view-transition-name: chat;
 }
 .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1rem; }
@@ -124,7 +124,7 @@ main { flex: 1; display: flex; flex-direction: column; padding: 0 var(--side) 1.
 .next button { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
 form label { display: block; margin-bottom: .3rem; color: var(--soft); }
 form div { display: flex; gap: .5rem; }
-form input { flex: 1; min-width: 0; padding: .4rem .8rem; border: 1px solid #5f9a8a; background: var(--field); }
+form input { flex: 1; min-width: 0; padding: .4rem .8rem; border: 1px solid #8f7650; background: var(--field); }
 .jump { display: flex; align-items: center; min-height: 2.75rem; color: var(--text); text-underline-offset: .2em; }
 
 .memory { min-width: 0; padding-top: 1rem; }
@@ -148,8 +148,8 @@ form input { flex: 1; min-width: 0; padding: .4rem .8rem; border: 1px solid #5f9
 .owner li .request { color: var(--text); font-size: 1.1875rem; line-height: 1.3; font-weight: 700; }
 .owner li div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
 
-dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.5rem; border: 0; border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 2rem 5rem oklch(8% .03 172 / .8); }
-dialog::backdrop { background: rgb(2 10 8 / .78); }
+dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.5rem; border: 0; border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 2rem 5rem oklch(3% .01 62 / .8); }
+dialog::backdrop { background: rgb(4 3 3 / .8); }
 dialog h2 { font-size: 1.5rem; }
 dialog p { margin: .7rem 0 1.3rem; color: var(--soft); }
 dialog div { display: flex; flex-wrap: wrap; gap: .6rem; }

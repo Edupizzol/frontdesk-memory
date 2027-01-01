@@ -18,11 +18,11 @@ const SPOTS = {
 };
 const FIELDS = Object.keys(SPOTS);
 const LEVELS = 6;
-const GREEN = [92, 196, 174];
-const ORANGE = [255, 157, 60];
-const PALE = [255, 232, 204];
+const BODY = [160, 144, 122];
+const FACT = [255, 200, 55];
+const REWRITTEN = [255, 250, 232];
 const rgba = (color, alpha) => `rgb(${color.join(" ")} / ${alpha})`;
-const shades = [GREEN, ORANGE, PALE].map((color) => Array.from({ length: LEVELS }, (_, i) => rgba(color, 0.2 + (0.8 * i) / (LEVELS - 1))));
+const shades = [BODY, FACT, REWRITTEN].map((color) => Array.from({ length: LEVELS }, (_, i) => rgba(color, 0.2 + (0.8 * i) / (LEVELS - 1))));
 
 /** Points spread evenly over a sphere, each knowing which region it belongs to and how near its centre it is. */
 const points = Array.from({ length: POINTS }, (_, i) => {
