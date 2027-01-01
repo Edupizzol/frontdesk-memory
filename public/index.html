@@ -4,14 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Front Desk Memory</title>
-  <meta name="description" content="Chat with a front desk that remembers you, corrects what changed and forgets when you ask.">
-  <meta name="theme-color" content="#17352f">
+  <meta name="description" content="A front desk that remembers each customer, corrects what changed and forgets when asked.">
+  <meta name="theme-color" content="#04110e">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Front Desk Memory">
+  <meta property="og:description" content="It remembers you until you ask it not to.">
+  <meta property="og:image" content="/preview.png">
+  <meta property="og:image:alt" content="A shape made of green points with orange regions, one for each remembered fact.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#message">Skip to the chat</a>
+  <canvas id="shape" aria-hidden="true"></canvas>
+
   <header class="top">
     <p class="brand">Front Desk Memory</p>
     <nav aria-label="Views">
@@ -34,19 +43,21 @@
     </div>
 
     <div id="customer-view" class="customer">
+      <h1 class="headline">It remembers you until you ask it not to.</h1>
+
       <section class="chat" aria-labelledby="chat-title">
         <div class="bar">
           <div>
-            <h1 id="chat-title" tabindex="-1">Chat</h1>
+            <h2 id="chat-title">Chat</h2>
             <p id="business-name">Opening the front desk</p>
           </div>
           <button type="button" id="new-chat" data-action>Start new chat</button>
         </div>
-        <p id="agent-sample" class="sample" hidden>Scripted sample, no AI. It understands only a few phrases and does not know the services or rules of a business.</p>
+        <p id="agent-sample" class="sample" hidden>Scripted sample, no AI. It knows a few phrases and no business rules.</p>
         <div id="log" class="log" role="log" aria-label="Messages" tabindex="0"></div>
         <div id="next" class="next" hidden>
           <span id="next-label"></span>
-          <button type="button" id="next-button" data-action></button>
+          <button type="button" id="next-button" class="main" data-action></button>
         </div>
         <form id="composer" method="post">
           <label for="message">Your message</label>
@@ -58,29 +69,35 @@
         <a class="jump" href="#memory-title">See what is remembered (<span id="count">0</span>)</a>
       </section>
 
-      <section class="card" aria-labelledby="memory-title">
-        <h2 id="memory-title" tabindex="-1">What we remember about you</h2>
+      <section class="memory" aria-labelledby="memory-title">
+        <div class="memory-top">
+          <h2 id="memory-title" tabindex="-1">What we remember about you</h2>
+          <button type="button" id="erase-all" class="erase" data-action hidden>Erase everything</button>
+        </div>
         <p id="memory-status" class="status" role="status"></p>
-        <p id="memory-empty">Opening your card…</p>
+        <p id="memory-empty">Looking for what we remember…</p>
         <ul id="facts"></ul>
-        <button type="button" id="erase-all" class="erase" data-action hidden>Erase everything</button>
       </section>
+      <div class="stage" data-stage></div>
     </div>
 
-    <section id="owner-view" class="owner" aria-labelledby="owner-title" hidden>
-      <h1 id="owner-title" tabindex="-1">Waiting for your approval</h1>
-      <p id="approvals-sample" class="sample" hidden>Sample requests. Your decisions here book nothing and contact nobody.</p>
-      <p id="owner-status" class="status" role="status"></p>
-      <button type="button" id="approvals-retry" hidden>Try again</button>
-      <ul id="approvals"></ul>
-    </section>
+    <div id="owner-view" class="owner" hidden>
+      <section aria-labelledby="owner-title">
+        <h1 id="owner-title" tabindex="-1">Waiting for your approval</h1>
+        <p id="approvals-sample" class="sample" hidden>Sample requests. Your decisions here book nothing and contact nobody.</p>
+        <p id="owner-status" class="status" role="status"></p>
+        <button type="button" id="approvals-retry" hidden>Try again</button>
+        <ul id="approvals"></ul>
+      </section>
+      <div class="stage" data-stage></div>
+    </div>
   </main>
 
   <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <h2 id="confirm-title">Erase everything?</h2>
-    <p id="confirm-text">Every fact <span id="confirm-business">this business</span> has on your card, older values included, will be erased, along with your past appointments there. This cannot be undone. Upcoming appointments stay until you cancel them. Your cards at other businesses are not changed. A new chat will start.</p>
+    <p id="confirm-text">Every fact <span id="confirm-business">this business</span> remembers about you, older values included, will be erased, along with your past appointments there. This cannot be undone. Upcoming appointments stay until you cancel them. Other businesses keep what they remember. A new chat will start.</p>
     <div>
-      <button type="button" id="confirm-no" autofocus>Keep my card</button>
+      <button type="button" id="confirm-no" autofocus>Keep everything</button>
       <button type="button" id="confirm-yes" class="danger">Erase everything</button>
     </div>
   </dialog>

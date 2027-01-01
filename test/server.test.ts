@@ -148,7 +148,12 @@ test("serves only the files in public", async (t) => {
   const { url } = await open(t);
   const page = await fetch(url);
   assert.equal(page.status, 200);
-  assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+  assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'.*font-src 'self'/);
+  for (const [file, type] of [["shape.js", "text/javascript; charset=utf-8"], ["schibsted-grotesk.woff2", "font/woff2"], ["preview.png", "image/png"]]) {
+    const response = await fetch(`${url}/${file}`);
+    assert.equal(response.status, 200, file);
+    assert.equal(response.headers.get("content-type"), type);
+  }
   for (const path of ["/../package.json", "/%2e%2e/package.json", "/..%2fpackage.json", "/..\\package.json", "//etc/passwd", "/../src/server.ts", "/%", "/%00"]) {
     const { status, body } = await rawGet(url, path);
     assert.equal(status, 404, path);

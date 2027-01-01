@@ -1,4 +1,7 @@
+import { createShape } from "/shape.js";
+
 const $ = (id) => document.getElementById(id);
+const shape = createShape($("shape"));
 
 const FIELD_LABELS = {
   name: "Name",
@@ -82,6 +85,20 @@ function setBusy(value) {
 
 // Chat
 
+/** The headline makes room for the conversation once it begins, and returns with each new chat. */
+function setTalking(talking) {
+  const view = $("customer-view");
+  if (view.classList.contains("talking") === talking) return;
+  const apply = () => {
+    view.classList.toggle("talking", talking);
+    $("log").scrollTop = $("log").scrollHeight;
+  };
+  if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // The browser may skip the animation, for example in a hidden tab. The change itself still happens.
+    document.startViewTransition(apply).ready.catch(() => {});
+  } else apply();
+}
+
 function addEntry(kind, author, text, ...extra) {
   const entry = element("div", { className: `entry ${kind}` }, element("b", { text: author }), element("p", { text }), ...extra);
   $("log").append(entry);
@@ -92,6 +109,7 @@ function addEntry(kind, author, text, ...extra) {
 async function openChat() {
   ({ chat } = await ask("/api/chats", {}));
   $("log").replaceChildren();
+  setTalking(false);
   $("chat-title").textContent = `Chat ${chat}`;
   addEntry("desk", agentName, `Welcome to ${business.name}. How can the front desk help?`);
   showFacts(facts);
@@ -107,6 +125,8 @@ const newChat = () => exclusively(async () => {
 });
 
 const send = (text) => exclusively(async () => {
+  setTalking(true);
+  shape.think(true);
   const mine = addEntry("you", "You", text);
   const waiting = addEntry("desk", agentName, "Writing a reply…");
   // The server may wait for the model's limit per minute to pass.
@@ -131,6 +151,8 @@ const send = (text) => exclusively(async () => {
       $("message").focus();
       send(text);
     });
+  } finally {
+    shape.think(false);
   }
 });
 
@@ -161,29 +183,44 @@ function suggestNext() {
 
 // Memory card
 
+/** The shape shows the facts of the customer view. Quietly means that nothing was forgotten, only put away. */
+function drawFacts(quietly = false) {
+  if (!$("customer-view").hidden) shape.show(facts.map((fact) => [fact.field, fact.learnedAt]), { quietly });
+}
+
+/** The time for today's facts, the day for older ones. */
+function when(learnedAt) {
+  const date = new Date(learnedAt);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString("en", { timeStyle: "short" })
+    : date.toLocaleDateString("en", { dateStyle: "medium" });
+}
+
 function showFacts(latest, before) {
   facts = latest;
+  drawFacts();
   const rows = facts.map((fact) => {
     const old = before?.find((item) => item.field === fact.field);
     const fresh = before && old?.learnedAt !== fact.learnedAt;
     if (fresh && old) tried.changed = true;
     const label = FIELD_LABELS[fact.field] ?? fact.field;
-    const time = new Date(fact.learnedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     const erase = element("button", { type: "button", className: "erase", text: "Erase" });
     erase.dataset.action = "";
     erase.setAttribute("aria-label", `Erase ${label.toLowerCase()}`);
     erase.addEventListener("click", () => eraseFact(fact.field, label));
     const details = element("div", {},
-      element("p", { className: "field", text: label }),
+      element("p", { className: "label", text: label }),
       ...(fresh && old ? [element("del", { text: old.value })] : []),
       element("p", { className: "value", text: fact.value }),
-      element("p", { className: "source", text: `From ${fact.chat === chat ? "this chat" : fact.chat ? `chat ${fact.chat}` : "an earlier chat"}, ${time}` }));
-    return element("li", { className: fresh ? "fresh" : "" }, details, erase);
+      element("p", { className: "source", text: `${fact.chat === chat ? "This chat" : fact.chat ? `Chat ${fact.chat}` : "An earlier chat"}, ${when(fact.learnedAt)}` }));
+    const row = element("li", { className: fresh ? "fact fresh" : "fact" }, details, erase);
+    row.dataset.field = fact.field;
+    return row;
   });
   if (before?.some((old) => !facts.some((fact) => fact.field === old.field))) tried.forgot = true;
   $("facts").replaceChildren(...rows);
   $("count").textContent = facts.length;
-  $("memory-empty").textContent = "Your card is blank. Tell the front desk something, and it will be written here.";
+  $("memory-empty").textContent = "Nothing yet. Tell the front desk something, and it will appear here.";
   $("memory-empty").hidden = facts.length > 0;
   $("erase-all").hidden = facts.length === 0;
   $("memory-status").textContent = "";
@@ -194,7 +231,7 @@ function showFacts(latest, before) {
 async function forget(field, label) {
   const result = await ask("/api/forget", { field });
   showFacts(result.facts, facts);
-  // The button that was pressed is gone, so focus moves to the card title.
+  // The button that was pressed is gone, so focus moves to the section title.
   $("memory-title").focus();
   $("memory-status").textContent = result.verified
     ? `${label} erased, older values included. Checked: nothing was left behind.`
@@ -207,7 +244,7 @@ const eraseFact = (field, label) => exclusively(() => forget(field, label).catch
 
 const eraseEverything = () => exclusively(async () => {
   try {
-    await forget("everything", `Everything on your ${business.name} card`);
+    await forget("everything", `Everything about you at ${business.name}`);
   } catch (error) {
     return showEraseError(error);
   }
@@ -232,6 +269,10 @@ async function loadApprovals() {
     $("approvals-sample").hidden = !sample;
     $("owner-status").textContent = items.some((item) => item.status === "pending") ? "" : "Nothing is waiting for you.";
     $("approvals").replaceChildren(...items.map(approvalRow));
+    // Here each region stands for a request still waiting.
+    const spots = Object.keys(FIELD_LABELS);
+    const waiting = items.slice(0, spots.length).flatMap((item, i) => (item.status === "pending" ? [[spots[i], item.id]] : []));
+    if (!$("owner-view").hidden) shape.show(waiting, { quietly: true });
   } catch (error) {
     $("owner-status").textContent = error.message;
     $("approvals-retry").hidden = false;
@@ -253,7 +294,7 @@ function approvalRow(item) {
     node.addEventListener("click", () => decide(item, decision));
     return node;
   };
-  row.append(element("div", {}, button("Approve", "approved", "approve"), button("Decline", "declined", "")));
+  row.append(element("div", {}, button("Approve", "approved", "main"), button("Decline", "declined", "")));
   return row;
 }
 
@@ -270,13 +311,16 @@ const decide = (item, decision) => exclusively(async () => {
 
 function showView() {
   const owner = location.hash === "#owner";
+  const changed = $("owner-view").hidden === owner;
   $("customer-view").hidden = owner;
   $("owner-view").hidden = !owner;
   for (const link of document.querySelectorAll("nav a")) {
     if ((link.hash === "#owner") === owner) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if (changed) shape.scatter();
   if (owner) loadApprovals();
+  else drawFacts(true);
 }
 
 // Start
@@ -309,9 +353,12 @@ async function openBusiness() {
   chat = 0;
   $("chat-title").textContent = "Chat";
   $("log").replaceChildren();
-  showFacts([]);
+  // Put away rather than forgotten, so the facts must not seem to dissolve.
+  facts = [];
+  drawFacts(true);
+  showFacts(facts);
   $("next").hidden = true;
-  $("memory-empty").textContent = "Opening your card…";
+  $("memory-empty").textContent = "Looking for what we remember…";
   try {
     ({ facts } = await ask("/api/state"));
     await openChat();
@@ -321,7 +368,7 @@ async function openBusiness() {
 }
 
 function showLoadError(error) {
-  $("memory-empty").textContent = "Your card could not be opened.";
+  $("memory-empty").textContent = "What we remember could not be loaded.";
   $("load-error").firstElementChild.textContent = error.message;
   $("load-error").hidden = false;
 }
@@ -357,6 +404,8 @@ $("profile").addEventListener("change", () => {
   business = businesses.find(({ id }) => id === $("profile").value);
   saveBusiness();
   visit++;
+  shape.think(false);
+  shape.scatter();
   // An action still waiting belongs to the previous business and must not hold up this one.
   busy = false;
   exclusively(openBusiness);
