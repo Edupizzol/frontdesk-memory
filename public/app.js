@@ -36,7 +36,8 @@ async function api(path, body) {
       method: body ? "POST" : "GET",
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      // Longer than the server may wait for the model, so the page never gives up on a reply that is coming.
+      signal: AbortSignal.timeout(120_000),
     });
   } catch {
     throw new Error("The front desk is not reachable. Check your connection and try again.");
