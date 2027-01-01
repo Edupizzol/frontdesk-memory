@@ -44,6 +44,14 @@ Facts live in [Omega Memory](https://github.com/future-agi/omega), in one encryp
 
 Facts are read by field, so recall uses no AI tokens.
 
+## Memory benchmark
+
+`npm run benchmark` sends the same fictional conversations to three systems with the same model: no memory, default Omega memory, and this agent. It checks by code whether each one uses the current fact, avoids the old one, never brings back an erased one, and admits what it does not know. It prints a table with the sample size, the tokens, and every failed answer, ours included. The [method and its limits](benchmark/README.md) are described next to the code.
+
+<!-- benchmark results: replace everything down to the end mark with the output of "npm run benchmark -- --report" -->
+No results yet: the daily limit of the Gemini free tier stopped the first run.
+<!-- end of benchmark results -->
+
 ## Calendar
 
 The agent finds free times, books, moves and cancels. Code, not the model, checks opening hours, service length and conflicts, so two customers cannot take the same time.
