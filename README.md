@@ -8,7 +8,7 @@ Built for [Future AGI Hacks](https://spaces.geekroom.co.in/hackathons/future-agi
 
 Works and is tested: the customer memory, the business profiles, the calendar, the owner approvals, the chat agent with scripted model replies, and the web page that connects them.
 
-Not done yet: a sign-in for the Owner view, Future AGI tracing and a public deploy. **The agent has not been tested with the live Gemini model.**
+Not done yet: a sign-in for the Owner view, Future AGI tracing and a public deploy. **The live Gemini model has been tried only in a few hand-run conversations with fictional customers.**
 
 ## Run it
 

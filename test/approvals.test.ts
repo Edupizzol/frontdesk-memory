@@ -246,7 +246,7 @@ test("erasing everything also erases the requests, and the owner can no longer a
   queue.request("bob", saturday);
   await say("ana", "10% off? I live at 12 Palm Street");
   assert.match(readFileSync(file, "utf8"), /Palm Street/, "control: the text is stored before");
-  assert.match(await say("ana", "Erase everything"), /past appointments and requests to the owner, pending ones included/);
+  assert.match(await say("ana", "Erase everything"), /Your requests to the owner are erased too, so a pending one will not be answered/);
   const { id } = (await queue.list()).find(({ request }) => request === "Discount on Cleaning")!;
   assert.match(await say("ana", "yes"), /^Done\. I erased everything/);
   assert.doesNotMatch(readFileSync(file, "utf8"), /Palm Street|"ana"/);

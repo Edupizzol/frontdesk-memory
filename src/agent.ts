@@ -286,8 +286,9 @@ function buildPrompt({ businessName, instructions }: FrontDeskAgentOptions, fact
 function eraseQuestion(facts: Fact[], hasCalendar: boolean, hasRequests: boolean): string {
   const fields = facts.map((fact) => fact.field.replaceAll("_", " ")).join(", ");
   const question = `This will erase everything I have stored about you${fields && ` (${fields})`}, and it cannot be undone.`;
-  const kept = hasCalendar ? ` That includes past appointments${hasRequests ? " and requests to the owner, pending ones included" : ""}, but upcoming ones stay until you cancel them.` : "";
-  return `${question}${kept} Reply "yes" to confirm.`;
+  const kept = hasCalendar ? " That includes past appointments, but upcoming ones stay until you cancel them." : "";
+  const requests = hasRequests ? " Your requests to the owner are erased too, so a pending one will not be answered." : "";
+  return `${question}${kept}${requests} Reply "yes" to confirm.`;
 }
 
 const YES = new Set(["yes", "yeah", "yep", "sure", "ok", "okay", "confirm", "confirmed", "sim", "sí", "si"]);
