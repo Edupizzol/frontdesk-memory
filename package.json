@@ -10,7 +10,8 @@
     "test": "node --test",
     "typecheck": "tsc",
     "demo": "node src/demo.ts",
-    "chat": "node src/chat.ts"
+    "chat": "node src/chat.ts",
+    "benchmark": "node benchmark/main.ts"
   },
   "dependencies": { "@future-agi/omega-core": "1.17.6", "@future-agi/omega-memory": "1.17.6" },
   "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
