@@ -207,7 +207,7 @@ const eraseEverything = () => exclusively(async () => {
   } catch (error) {
     return showEraseError(error);
   }
-  const outcome = $("memory-status").textContent;
+  const outcome = `${$("memory-status").textContent} Upcoming appointments stay until you cancel them.`;
   // The old conversation still shows the erased facts, so it is closed too.
   try {
     await openChat();

@@ -64,6 +64,7 @@ test("without a key it starts with the labelled sample and one memory file per b
     ],
   });
   assert.match(output.text, /scripted sample, because GEMINI_API_KEY is not set/);
+  assert.ok(!output.text.includes("MODEL"), "the sample calls no model");
   await say(await url, "pet-shop", "My name is Ana");
   await say(await url, "dental-clinic", "My name is Ana");
   const files = readdirSync(join(dir, "data"));
@@ -81,10 +82,10 @@ test("with a key in .env each business's model gets its own name, services and r
     return /^MODEL .*$/m.exec(output.text)?.[0] ?? "";
   };
   const shop = await sentBy("pet-shop");
-  assert.match(shop, /Button and Biscuit Pet Shop.*Nail trim.*complaints about a past visit/);
+  assert.match(shop, /Button and Biscuit Pet Shop.*Nail trim.*complaints about a past visit.*Service ids: bath = Bath;/);
   assert.doesNotMatch(shop, /Cleaning/);
   const clinic = await sentBy("dental-clinic");
-  assert.match(clinic, /Paper Lantern Dental Clinic.*Cleaning.*exam results/);
+  assert.match(clinic, /Paper Lantern Dental Clinic.*Cleaning.*exam results.*Service ids: .*cleaning = Cleaning/);
   assert.doesNotMatch(clinic, /Nail trim/);
 });
 
@@ -111,4 +112,13 @@ test("stops when .env exists but cannot be read, instead of falling back to the 
   const { exited, output } = start(t, { prepare: (dir) => mkdirSync(join(dir, ".env")) });
   assert.equal(await exited, 1);
   assert.match(output.text, /^Could not start: \.env exists but could not be read/);
+});
+
+test("stops when a calendar file is damaged, instead of booking over it", async (t) => {
+  const { exited, output } = start(t, {
+    env: { MEMORY_DIR: "data" },
+    prepare: (dir) => { mkdirSync(join(dir, "data")); writeFileSync(join(dir, "data", "calendar-pet-shop.json"), "{"); },
+  });
+  assert.equal(await exited, 1);
+  assert.match(output.text, /^Could not start: Cannot use the calendar file .*calendar-pet-shop\.json: it is damaged/);
 });
