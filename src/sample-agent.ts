@@ -1,5 +1,6 @@
 // A scripted stand-in with no AI, used when there is no API key. It matches a few phrases
 // and writes to the real memory, so the memory panel can be tried. The interface labels it as a sample.
+import type { ApprovalQueue } from "./approvals.ts";
 import type { Calendar } from "./calendar.ts";
 import type { CustomerMemory, FactField } from "./customer-memory.ts";
 import type { FrontDeskAgent } from "./agent.ts";
@@ -34,10 +35,12 @@ const FORGET: [FactField, RegExp][] = [
   ["books_for", /\bbook for\b/i],
 ];
 
-/** Cannot book. The calendar is here so that "everything" also covers past appointments, as with the real agent. */
-export function createSampleAgent(memory: CustomerMemory, calendar?: Calendar): FrontDeskAgent {
+/** Cannot book or ask the owner. The calendar and the requests are here so that erasing covers them too, as with the real agent. */
+export function createSampleAgent(memory: CustomerMemory, calendar?: Calendar, approvals?: ApprovalQueue): FrontDeskAgent {
   const forget: FrontDeskAgent["forget"] = (customerId, field) => {
     if (field === "everything") calendar?.forgetPast(customerId);
+    if (field === "everything") approvals?.forget(customerId);
+    else approvals?.forgetDetails(customerId);
     return memory.forget(customerId, field);
   };
   return {

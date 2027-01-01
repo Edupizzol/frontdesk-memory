@@ -249,7 +249,7 @@ const eraseEverything = () => exclusively(async () => {
   } catch (error) {
     return showEraseError(error);
   }
-  const outcome = `${$("memory-status").textContent} Upcoming appointments stay until you cancel them.`;
+  const outcome = `${$("memory-status").textContent} Your requests to the owner were erased too. Upcoming appointments stay until you cancel them.`;
   // The old conversation still shows the erased facts, so it is closed too.
   try {
     await openChat();
@@ -263,11 +263,14 @@ const eraseEverything = () => exclusively(async () => {
 // Owner view
 
 async function loadApprovals() {
+  // The list of businesses is still on its way, and opening one comes back here.
+  if (!business) return;
   $("approvals-retry").hidden = true;
   $("owner-status").textContent = "Loading requests…";
   try {
-    const { sample, items } = await api("/api/approvals");
+    const { sample, items } = await ask("/api/approvals");
     $("approvals-sample").hidden = !sample;
+    $("approvals-note").hidden = sample;
     $("owner-status").textContent = items.some((item) => item.status === "pending") ? "" : "Nothing is waiting for you.";
     $("approvals").replaceChildren(...items.map(approvalRow));
     // Here each region stands for a request still waiting.
@@ -283,9 +286,10 @@ async function loadApprovals() {
 function approvalRow(item) {
   const row = element("li", {},
     element("p", { className: "request", text: item.request }),
-    element("p", { text: `${item.customer}. ${item.reason}.` }));
+    element("p", { text: `${item.customer}. ${item.reason}.` }),
+    ...(item.details ? [element("p", { text: `As the front desk noted it: “${item.details}”` })] : []));
   if (item.status !== "pending") {
-    row.append(element("p", { text: item.status === "approved" ? "Approved" : "Declined" }));
+    row.append(element("p", { text: DECISIONS[item.status] }));
     return row;
   }
   const button = (text, decision, className) => {
@@ -299,13 +303,18 @@ function approvalRow(item) {
   return row;
 }
 
+const DECISIONS = { approved: "Approved", declined: "Declined", expired: "The time passed without a decision" };
+
 const decide = (item, decision) => exclusively(async () => {
   try {
-    await api("/api/approvals", { id: item.id, decision });
+    await ask("/api/approvals", { id: item.id, decision });
     await loadApprovals();
     $("owner-title").focus();
-    $("owner-status").textContent = `${decision === "approved" ? "Approved" : "Declined"}: ${item.request}.`;
+    $("owner-status").textContent = `${DECISIONS[decision]}: ${item.request}.`;
   } catch (error) {
+    // The request may have been withdrawn or decided elsewhere, so the list is read again.
+    await loadApprovals();
+    $("owner-title").focus();
     $("owner-status").textContent = error.message;
   }
 });
@@ -359,6 +368,8 @@ async function openBusiness() {
   drawFacts(true);
   showFacts(facts);
   $("next").hidden = true;
+  $("approvals").replaceChildren();
+  if (!$("owner-view").hidden) loadApprovals();
   $("memory-empty").textContent = "Looking for what we remember…";
   try {
     ({ facts } = await ask("/api/state"));
