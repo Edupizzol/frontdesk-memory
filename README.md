@@ -57,6 +57,7 @@ The calendar file is not encrypted. It holds a customer id, the service and the 
 
 ## Known limits
 
+- The Gemini free tier allows 15 requests a minute, about 7 customer messages for everyone together. Above that the agent waits for about a minute and then asks the customer to try again.
 - The field list cannot stop someone from typing a sensitive detail into an allowed field.
 - Run one server process. Two sharing the same files could lose a change or book the same time twice.
 - All customers in the demo and tests are fictional.
