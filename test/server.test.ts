@@ -5,20 +5,23 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { messageToText, type ModelRequest } from "@future-agi/omega-core";
+import { scriptedModel, type ScriptedTurn } from "@future-agi/omega-core/testing";
+import { createFrontDeskAgent, type FrontDeskAgent } from "../src/agent.ts";
 import { createSampleApprovals } from "../src/approvals.ts";
 import { createSampleProfiles } from "../src/business-profiles.ts";
 import { CustomerMemory } from "../src/customer-memory.ts";
 import { createSampleAgent } from "../src/sample-agent.ts";
-import { createFrontDeskServer, type FrontDeskAgent } from "../src/server.ts";
+import { createFrontDeskServer } from "../src/server.ts";
 
-async function open(t: TestContext, agent?: FrontDeskAgent) {
+async function open(t: TestContext, createAgent: (memory: CustomerMemory) => FrontDeskAgent = createSampleAgent) {
   const dir = mkdtempSync(join(tmpdir(), "frontdesk-web-"));
   const memory = new CustomerMemory(join(dir, "memory.json"));
   const errors: unknown[] = [];
   const server = createFrontDeskServer({
     memory,
-    agent: agent ?? createSampleAgent(memory),
-    agentIsSample: !agent,
+    agent: createAgent(memory),
+    agentIsSample: createAgent === createSampleAgent,
     profiles: createSampleProfiles(),
     approvals: createSampleApprovals(),
     logError: (error) => errors.push(error),
@@ -74,7 +77,7 @@ test("visitors cannot read or erase each other's memory", async (t) => {
 
 test("agents get an id that is not the cookie, and chats never collide between visitors", async (t) => {
   const seen: { customerId: string; chatId: string }[] = [];
-  const { url } = await open(t, { reply: async (input) => { seen.push(input); return { text: "ok" }; } });
+  const { url } = await open(t, (memory) => ({ ...createSampleAgent(memory), reply: async (input) => { seen.push(input); return { text: "ok" }; } }));
   const [ana, bob] = [await visitor(url), await visitor(url)];
   await ana.say("hello");
   await bob.say("hello");
@@ -141,7 +144,7 @@ test("serves only the files in public", async (t) => {
 });
 
 test("an agent failure gives a plain message and leaks nothing", async (t) => {
-  const { url, errors } = await open(t, { reply: async () => { throw new Error("secret key sk-123 rejected"); } });
+  const { url, errors } = await open(t, (memory) => ({ ...createSampleAgent(memory), reply: async () => { throw new Error("secret key sk-123 rejected"); } }));
   const ana = await visitor(url);
   const response = await ana.post("/api/messages", { chat: 1, message: "hello" });
   assert.equal(response.status, 502);
@@ -158,4 +161,25 @@ test("a sample approval can be decided once", async (t) => {
   const decision = { id: items[0].id, decision: "approved" };
   assert.equal((await owner.post("/api/approvals", decision)).status, 200);
   assert.equal((await owner.post("/api/approvals", decision)).status, 409);
+});
+
+test("a fact erased with the button is not sent to the model again through the chat history", async (t) => {
+  const requests: string[] = [];
+  const turn = (reply: string): ScriptedTurn => (request: ModelRequest) => {
+    requests.push(request.messages.map((message) => messageToText(message)).join("\n"));
+    return reply;
+  };
+  const saveAddress = {
+    toolCalls: [{ id: "call-1", name: "remember", arguments: { field: "address", value: "12 Palm Street" } }],
+  } as ScriptedTurn;
+  const provider = scriptedModel({ turns: [saveAddress, turn("Saved."), turn("It is 12 Palm Street."), turn("I don't know.")] });
+  const { url } = await open(t, (memory) => createFrontDeskAgent({ memory, businessName: "Happy Paws", provider }));
+  const ana = await visitor(url);
+  await ana.say("I live at 12 Palm Street");
+  await ana.say("Where do I live?");
+  assert.match(requests.at(-1)!, /12 Palm Street/, "control: the model sees the address before it is erased");
+  const erased = await (await ana.post("/api/forget", { field: "address" })).json();
+  assert.deepEqual([erased.erased, erased.verified], [1, true]);
+  assert.equal((await ana.say("Where do I live?")).reply, "I don't know.");
+  assert.doesNotMatch(requests.at(-1)!, /Palm Street/);
 });

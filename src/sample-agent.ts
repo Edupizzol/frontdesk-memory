@@ -1,7 +1,7 @@
 // A scripted stand-in with no AI, used until the real agent is plugged in. It matches a few phrases
 // and writes to the real memory, so the memory panel can be tried. The interface labels it as a sample.
 import type { CustomerMemory, FactField } from "./customer-memory.ts";
-import type { FrontDeskAgent } from "./server.ts";
+import type { FrontDeskAgent } from "./agent.ts";
 
 const LABELS: Record<FactField, string> = {
   name: "name",
@@ -38,6 +38,8 @@ export function createSampleAgent(memory: CustomerMemory): FrontDeskAgent {
     async reply({ customerId, chatId, message }) {
       return { text: await answer(memory, customerId, chatId, message.replaceAll("’", "'")) };
     },
+    // Keeps no chat history, so the stored facts are all there is to erase.
+    forget: (customerId, field) => memory.forget(customerId, field),
   };
 }
 
