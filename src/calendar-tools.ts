@@ -1,5 +1,5 @@
 import { tool, type JsonObject } from "@future-agi/omega-core";
-import type { Appointment, Calendar, Refusal, Slot } from "./calendar.ts";
+import type { Appointment, Calendar, FreeStarts, Refusal, Slot } from "./calendar.ts";
 import { addDays, type LocalTime } from "./local-time.ts";
 
 const MAX_SLOTS = 6;
@@ -12,6 +12,10 @@ export interface Offer {
 }
 
 export interface CalendarTurn {
+  /** What the customer wrote in this message and the one before it. */
+  heard: string;
+  /** Starts offered in an earlier message, which the customer has had a chance to read. */
+  offeredBefore: number[];
   /** Undefined when this turn offered nothing, null when the last offer was used. */
   offer?: Offer | null;
   /** True once an appointment was booked, moved or cancelled, whatever the model says next. */
@@ -27,6 +31,13 @@ export function calendarTools(calendar: Calendar, customerId: string, turn: Cale
   const offer = (serviceId: string, slots: Slot[]) => {
     if (slots.length) turn.offer = { serviceId, starts: slots.map(({ start }) => start) };
     return byDay(slots);
+  };
+  // The model sometimes books another time on its own, so the customer must have named it or seen it before.
+  const customerChose = (wanted: string) => (start: number) => turn.offeredBefore.includes(start) || namesTime(turn.heard, wanted);
+  const askFirst = (start: number, serviceId: string | undefined): JsonObject => {
+    // Counts as offered from the next message on, so a plain "yes" is then enough.
+    if (serviceId) turn.offer = { serviceId, starts: [...new Set([...(turn.offer?.starts ?? []), start])] };
+    return { status: "ask_customer_first", note: "Nothing was booked or moved. This time is free, but the customer did not ask for it. Ask if they want it." };
   };
   const done = (status: string, appointment: Appointment) => {
     turn.changed = true;
@@ -44,7 +55,7 @@ export function calendarTools(calendar: Calendar, customerId: string, turn: Cale
 
   const findSlots = tool({
     name: "find_slots",
-    description: `List free times for a service on a date, or up to to_date. earliest and latest limit the start time, for a part of the day. Returns at most ${MAX_SLOTS}; "more" means other times are free too.`,
+    description: `List free times for a service on a date, or up to to_date. earliest and latest limit the start time, for a part of the day. any_start covers every free start, as "from-to"; suggestions are only examples, so other times in any_start are free too.`,
     inputSchema: {
       type: "object",
       properties: { service, date, to_date: date, earliest: time, latest: time },
@@ -53,18 +64,18 @@ export function calendarTools(calendar: Calendar, customerId: string, turn: Cale
     },
     annotations: { readOnly: true },
     async execute(args: { service: string; date: string; to_date?: string; earliest?: string; latest?: string }): Promise<JsonObject> {
-      const { slots, more, withinHours } = calendar.findSlots({
+      const { slots, starts, withinHours } = calendar.findSlots({
         serviceId: args.service, date: args.date, toDate: args.to_date, earliest: args.earliest, latest: args.latest, limit: MAX_SLOTS,
       });
       if (!withinHours) return outsideHours(calendar.ownerMayApproveOutsideHours);
       if (!slots.length) return { status: "no_free_times" };
-      return { free: offer(args.service, slots), more };
+      return { any_start: rangesByDay(starts), suggestions: offer(args.service, slots) };
     },
   });
 
   const book = tool({
     name: "book",
-    description: "Book a time the customer chose. It is booked only if the status is booked or already_booked.",
+    description: "Book the exact time the customer asked for or accepted. It is booked only if the status is booked or already_booked.",
     inputSchema: {
       type: "object",
       properties: { service, date, time },
@@ -72,9 +83,10 @@ export function calendarTools(calendar: Calendar, customerId: string, turn: Cale
       additionalProperties: false,
     },
     async execute(args: { service: string; date: string; time: string }) {
-      const result = calendar.book(customerId, args.service, args.date, args.time);
+      const result = calendar.book(customerId, args.service, args.date, args.time, customerChose(args.time));
       if ("appointment" in result) return done(result.status, result.appointment);
       if (result.status === "too_many_appointments") return { status: result.status };
+      if (result.status === "not_chosen") return askFirst(result.start, args.service);
       return refused(result, args.service, args.date, args.time);
     },
   });
@@ -89,12 +101,13 @@ export function calendarTools(calendar: Calendar, customerId: string, turn: Cale
       additionalProperties: false,
     },
     async execute(args: { id: string; date: string; time: string }) {
-      const result = calendar.reschedule(customerId, args.id, args.date, args.time);
+      const result = calendar.reschedule(customerId, args.id, args.date, args.time, customerChose(args.time));
       if ("appointment" in result) return done(result.status, result.appointment);
       if (result.status === "not_found" || result.status === "already_started") return { status: result.status };
       const held = calendar.upcoming(customerId).find(({ id }) => id === args.id)?.serviceId;
       // The service may have left the profile since, and then there are no times to suggest for it.
       const serviceId = calendar.services.find(({ id }) => id === held)?.id;
+      if (result.status === "not_chosen") return askFirst(result.start, serviceId);
       return refused(result, serviceId, args.date, args.time);
     },
   });
@@ -124,7 +137,7 @@ export function calendarPrompt(calendar: Calendar, customerId: string, offer?: O
     `Calendar, in local time:
 - Only this section and tool results are current; older chat messages may not be. Never say a time is free, booked, moved or cancelled without them.
 - To suggest times, call find_slots. Turn a stored preferred_time into a date and a range of hours, unless the customer asks for something else.
-- Book or move only to a time the customer chose. Always tell them the weekday, date and time.
+- If the customer names a time, book exactly that time when it is free. Never book another time before they accept it. Always tell them the weekday, date and time.
 - needs_owner_approval means nothing was booked and nobody asked the owner. Say so, and offer times within opening hours.`,
     `Now: ${now.weekday} ${now.date} ${now.time}. Next days: ${week.join(", ")}.`,
     `Service ids: ${services.join("; ")}.`,
@@ -154,6 +167,28 @@ function byDay(slots: LocalTime[]): Record<string, string[]> {
   const days: Record<string, string[]> = {};
   for (const { weekday, date, time } of slots) (days[`${weekday} ${date}`] ??= []).push(time);
   return days;
+}
+
+function rangesByDay(starts: FreeStarts[]): Record<string, string[]> {
+  const days: Record<string, string[]> = {};
+  for (const { from, to } of starts) {
+    (days[`${from.weekday} ${from.date}`] ??= []).push(from.start === to.start ? from.time : `${from.time}-${to.time}`);
+  }
+  return days;
+}
+
+/**
+ * True when the text contains this "HH:MM" time in digits: 9, 9h, 9:20, 9h20, 3pm, 15:00. Times in words
+ * are not recognised, which only costs the customer one more question. Dates such as 9/1 do not count.
+ */
+export function namesTime(text: string, time: string): boolean {
+  const [hour, minute] = time.split(":").map(Number);
+  return [...text.matchAll(/(?<![\d/:.-])(\d{1,2})(?:[:.h](\d{2}))?(?![\d/-])(?:\s*([ap])\.?m\b)?/gi)].some(([, h, m, half]) => {
+    const named = Number(h);
+    if (Number(m ?? 0) !== minute) return false;
+    if (half) return (named % 12) + (half.toLowerCase() === "p" ? 12 : 0) === hour;
+    return named === hour || (named >= 1 && named <= 11 && named + 12 === hour);
+  });
 }
 
 function dayLabel(date: string): string {

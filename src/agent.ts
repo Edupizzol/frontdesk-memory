@@ -110,7 +110,12 @@ async function answerMessage(
 
   const facts = await memory.recall(customerId);
   const turn = { detailsChanged: false, erasedFacts: 0, needsConfirmation: false };
-  const calendarTurn: CalendarTurn = { changed: false };
+  const previous = chat.history.findLast(({ role }) => role === "user");
+  const calendarTurn: CalendarTurn = {
+    heard: [previous ? messageToText(previous) : "", text].join("\n"),
+    offeredBefore: chat.offer?.starts ?? [],
+    changed: false,
+  };
   // Old messages may still contain a value that was just replaced or erased, in any wording and in any
   // of the customer's chats. Dropping them is the only sure way to keep it from coming back.
   const detailsChanged = (keepOffers: boolean) => {

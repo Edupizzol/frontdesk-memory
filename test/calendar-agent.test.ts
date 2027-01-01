@@ -8,6 +8,7 @@ import { messageToText, type ModelRequest } from "@future-agi/omega-core";
 import { installNetworkGuard, scriptedModel, type ScriptedTurn } from "@future-agi/omega-core/testing";
 import { createFrontDeskAgent } from "../src/agent.ts";
 import { loadBusinessProfile, profileInstructions } from "../src/business-profile.ts";
+import { namesTime } from "../src/calendar-tools.ts";
 import { Calendar } from "../src/calendar.ts";
 import { CustomerMemory } from "../src/customer-memory.ts";
 
@@ -55,7 +56,7 @@ test("a returning customer books a slot that matches the saved preference, and n
   await memory.remember("ana", "preferred_time", "afternoons, after 3pm", "last-year");
 
   assert.deepEqual(JSON.parse(await say("ana", "c1", "I need a cleaning tomorrow")), {
-    free: { "Tue 2027-01-05": ["15:00", "15:40", "16:20", "17:00"] }, more: false,
+    any_start: { "Tue 2027-01-05": ["15:00-17:20"] }, suggestions: { "Tue 2027-01-05": ["15:00", "15:40", "16:20", "17:00"] },
   });
   assert.deepEqual(JSON.parse(await say("ana", "c1", "The second one")), {
     status: "booked", appointment: "Cleaning, Tue 2027-01-05 15:40-16:20",
@@ -197,4 +198,42 @@ test("a booking is still reported when the model fails right after it", async (t
     "I could not finish my answer, but your calendar was updated. Your upcoming appointments are now: Cleaning, Tue 2027-01-05 10:00-10:40.");
   assert.equal(calendar.upcoming("ana").length, 1);
   await assert.rejects(say("ana", "c1", "Hi"), /model is down/, "with no change, the failure is passed on");
+});
+
+test("a time the customer did not ask for is not booked until they accept it", async (t) => {
+  // What the live model did: it looked for times and booked another one in the same reply.
+  const { calendar, model, say } = setup(t, [
+    findSlots(TUESDAY, { latest: "12:00" }), book(TUESDAY, "09:20"), echo,
+    book(TUESDAY, "09:20"), echo,
+  ]);
+  const asked = JSON.parse(await say("ana", "c1", "A cleaning tomorrow morning, could it be at 9?"));
+  assert.equal(asked.status, "ask_customer_first");
+  assert.deepEqual(times(calendar, "ana"), []);
+  assert.match(shown(model.requests[1]), /"any_start":\{"Tue 2027-01-05":\["08:00-11:20"\]\}/, "the model can see that 09:00 is free");
+
+  assert.equal(JSON.parse(await say("ana", "c1", "Yes please")).status, "booked");
+  assert.deepEqual(times(calendar, "ana"), ["2027-01-05 09:20"]);
+});
+
+test("a free time the customer names is booked at once", async (t) => {
+  const { calendar, say } = setup(t, [findSlots(TUESDAY), book(TUESDAY, "09:00"), echo]);
+  assert.equal(JSON.parse(await say("ana", "c1", "Quero uma limpeza amanhã, pode ser às 9h?")).status, "booked");
+  assert.deepEqual(times(calendar, "ana"), ["2027-01-05 09:00"]);
+});
+
+test("an appointment is not moved to a time the customer did not ask for", async (t) => {
+  const move = (time: string): ScriptedTurn => (request) =>
+    calls(call("reschedule", { id: /\[id (\w+)\]/.exec(promptOf(request))![1]!, date: TUESDAY, time })) as any;
+  const { calendar, say } = setup(t, [move("10:20"), echo, move("10:20"), echo]);
+  calendar.book("ana", "cleaning", TUESDAY, "10:00");
+  assert.equal(JSON.parse(await say("ana", "c1", "Can it be a bit later?")).status, "ask_customer_first");
+  assert.deepEqual(times(calendar, "ana"), ["2027-01-05 10:00"]);
+  assert.equal(JSON.parse(await say("ana", "c1", "Yes")).status, "rescheduled");
+});
+
+test("recognises a time written in digits", () => {
+  const yes = { "09:00": ["at 9?", "9am", "às 9h", "09:00", "9 a.m."], "09:20": ["9:20", "9h20", "9.20"], "15:00": ["3pm", "at 3", "15h", "15:00"], "12:00": ["12pm", "at 12"] };
+  const no = { "09:00": ["9pm", "9:20", "9/1", "2027-01-09", "19h", "in the morning", "555-0109"], "09:20": ["at 9", "20"], "15:00": ["3am", "3:30", "13h"], "21:00": ["9am"] };
+  for (const [time, texts] of Object.entries(yes)) for (const text of texts) assert.ok(namesTime(text, time), `${text} is ${time}`);
+  for (const [time, texts] of Object.entries(no)) for (const text of texts) assert.ok(!namesTime(text, time), `${text} is not ${time}`);
 });
