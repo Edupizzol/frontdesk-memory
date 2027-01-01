@@ -1,5 +1,6 @@
 // A scripted stand-in with no AI, used when there is no API key. It matches a few phrases
 // and writes to the real memory, so the memory panel can be tried. The interface labels it as a sample.
+import type { Calendar } from "./calendar.ts";
 import type { CustomerMemory, FactField } from "./customer-memory.ts";
 import type { FrontDeskAgent } from "./agent.ts";
 
@@ -33,23 +34,30 @@ const FORGET: [FactField, RegExp][] = [
   ["books_for", /\bbook for\b/i],
 ];
 
-export function createSampleAgent(memory: CustomerMemory): FrontDeskAgent {
+/** Cannot book. The calendar is here so that "everything" also covers past appointments, as with the real agent. */
+export function createSampleAgent(memory: CustomerMemory, calendar?: Calendar): FrontDeskAgent {
+  const forget: FrontDeskAgent["forget"] = (customerId, field) => {
+    if (field === "everything") calendar?.forgetPast(customerId);
+    return memory.forget(customerId, field);
+  };
   return {
     async reply({ customerId, chatId, message }) {
-      return { text: await answer(memory, customerId, chatId, message.replaceAll("’", "'")) };
+      return { text: await answer(memory, forget, customerId, chatId, message.replaceAll("’", "'")) };
     },
     // Keeps no chat history, so the stored facts are all there is to erase.
-    forget: (customerId, field) => memory.forget(customerId, field),
+    forget,
   };
 }
 
-async function answer(memory: CustomerMemory, customerId: string, chatId: string, message: string): Promise<string> {
+async function answer(
+  memory: CustomerMemory, forget: FrontDeskAgent["forget"], customerId: string, chatId: string, message: string,
+): Promise<string> {
   if (/\b(?:forget|erase|delete)\b/i.test(message)) {
     const everything = /\b(?:everything|all)\b/i.test(message);
     const field = everything ? "everything" : FORGET.find(([, pattern]) => pattern.test(message))?.[0];
     if (!field) return "Tell me what to forget, for example: Forget my address.";
-    const { erased, verified } = await memory.forget(customerId, field);
-    const what = field === "everything" ? "everything I had about you" : `your ${LABELS[field]}`;
+    const { erased, verified } = await forget(customerId, field);
+    const what = field === "everything" ? "every fact I had about you" : `your ${LABELS[field]}`;
     if (!erased) return "I had nothing like that stored.";
     return verified ? `Done. I erased ${what}, including older values.` : `I erased ${what}, but could not confirm that nothing was left behind.`;
   }

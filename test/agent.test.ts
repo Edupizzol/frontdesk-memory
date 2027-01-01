@@ -88,7 +88,7 @@ test("erasing everything waits for a yes in the next message of the same chat", 
   await memory.remember("ana", "phone", "555-0100", "c0");
 
   const question = await say("ana", "c1", "Erase everything, yes, I am sure");
-  assert.match(question, /\(name, phone\).*Reply "yes"/, "the model's false claim is replaced by the question");
+  assert.equal(question, 'This will erase everything I have stored about you (name, phone), and it cannot be undone. Reply "yes" to confirm.', "the model's false claim is replaced by the question");
   assert.deepEqual(await stored("ana"), facts);
 
   await say("ana", "c1", "yes, but keep my name");
@@ -100,7 +100,7 @@ test("erasing everything waits for a yes in the next message of the same chat", 
   assert.deepEqual(await stored("ana"), facts, "a yes in another chat does not count");
 
   const before = model.calls;
-  assert.match(await say("ana", "c1", "Yes, please erase everything."), /^Done\. I erased everything/);
+  assert.equal(await say("ana", "c1", "Yes, please erase everything."), "Done. I erased everything I had stored about you.");
   assert.equal(model.calls, before, "the confirmed erasure does not depend on the model");
   assert.deepEqual(await stored("ana"), {});
 });

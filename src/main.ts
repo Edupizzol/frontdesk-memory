@@ -7,14 +7,15 @@ import { createFrontDeskAgent, type FrontDeskAgent } from "./agent.ts";
 import { createSampleApprovals } from "./approvals.ts";
 import { profileInstructions, type BusinessProfile } from "./business-profile.ts";
 import { loadBusinessProfiles } from "./business-profiles.ts";
+import { Calendar } from "./calendar.ts";
 import { CustomerMemory } from "./customer-memory.ts";
 import { createSampleAgent } from "./sample-agent.ts";
 import { createFrontDeskServer } from "./server.ts";
 
-/** One agent per business. What only one business may use, such as its calendar, is plugged in here. */
-function createAgent(profile: BusinessProfile, memory: CustomerMemory, hasKey: boolean): FrontDeskAgent {
-  if (!hasKey) return createSampleAgent(memory);
-  return createFrontDeskAgent({ memory, businessName: profile.name, instructions: profileInstructions(profile) });
+/** One agent per business, with that business's own memory and calendar. */
+function createAgent(profile: BusinessProfile, memory: CustomerMemory, calendar: Calendar, hasKey: boolean): FrontDeskAgent {
+  if (!hasKey) return createSampleAgent(memory, calendar);
+  return createFrontDeskAgent({ memory, calendar, businessName: profile.name, instructions: profileInstructions(profile) });
 }
 
 function start(): void {
@@ -29,7 +30,8 @@ function start(): void {
   const businesses = profiles.map((profile) => {
     // A file for each business, so no query can reach another one's customers.
     const memory = new CustomerMemory(join(memoryDir, `memory-${profile.id}.json`));
-    return { id: profile.id, name: profile.name, memory, agent: createAgent(profile, memory, hasKey) };
+    const calendar = new Calendar(profile, join(memoryDir, `calendar-${profile.id}.json`));
+    return { id: profile.id, name: profile.name, memory, agent: createAgent(profile, memory, calendar, hasKey) };
   });
 
   const server = createFrontDeskServer({

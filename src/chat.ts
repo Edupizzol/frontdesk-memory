@@ -2,7 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import { createFrontDeskAgent, type FrontDeskAgent } from "./agent.ts";
+import { loadBusinessProfile, profileInstructions } from "./business-profile.ts";
+import { Calendar } from "./calendar.ts";
 import { CustomerMemory } from "./customer-memory.ts";
 
 const customerId = process.argv[2]?.trim() || "guest";
@@ -11,7 +14,13 @@ const newChatId = () => `chat-${randomUUID().slice(0, 8)}`;
 let agent: FrontDeskAgent;
 try {
   mkdirSync(".data", { recursive: true });
-  agent = createFrontDeskAgent({ memory: new CustomerMemory(".data/memory.json"), businessName: "the front desk demo" });
+  const profile = loadBusinessProfile(fileURLToPath(new URL("../profiles/dental-clinic.json", import.meta.url)));
+  agent = createFrontDeskAgent({
+    memory: new CustomerMemory(".data/memory.json"),
+    businessName: profile.name,
+    instructions: profileInstructions(profile),
+    calendar: new Calendar(profile, `.data/calendar-${profile.id}.json`),
+  });
 } catch (error) {
   console.error((error as Error).message);
   process.exit(1);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -12,6 +13,7 @@ import { createFrontDeskAgent, type FrontDeskAgent } from "../src/agent.ts";
 import { createSampleApprovals } from "../src/approvals.ts";
 import { profileInstructions, type BusinessProfile } from "../src/business-profile.ts";
 import { loadBusinessProfiles } from "../src/business-profiles.ts";
+import { Calendar } from "../src/calendar.ts";
 import { CustomerMemory } from "../src/customer-memory.ts";
 import { createSampleAgent } from "../src/sample-agent.ts";
 import { createFrontDeskServer } from "../src/server.ts";
@@ -22,8 +24,9 @@ const PET_SHOP = "pet-shop";
 const CLINIC = "dental-clinic";
 const profiles = loadBusinessProfiles(fileURLToPath(new URL("../profiles/", import.meta.url)));
 type CreateAgent = (memory: CustomerMemory, profile: BusinessProfile) => FrontDeskAgent;
+const sampleAgent: CreateAgent = (memory) => createSampleAgent(memory);
 
-async function open(t: TestContext, createAgent: CreateAgent = createSampleAgent) {
+async function open(t: TestContext, createAgent: CreateAgent = sampleAgent) {
   const dir = mkdtempSync(join(tmpdir(), "frontdesk-web-"));
   const errors: unknown[] = [];
   const server = createFrontDeskServer({
@@ -31,7 +34,7 @@ async function open(t: TestContext, createAgent: CreateAgent = createSampleAgent
       const memory = new CustomerMemory(join(dir, `${profile.id}.json`));
       return { id: profile.id, name: profile.name, memory, agent: createAgent(memory, profile) };
     }),
-    agentIsSample: createAgent === createSampleAgent,
+    agentIsSample: createAgent === sampleAgent,
     approvals: createSampleApprovals(),
     logError: (error) => errors.push(error),
   });
@@ -260,3 +263,31 @@ test("the model gets the chosen business's services and rules, and only its fact
   assert.doesNotMatch(clinic, /haircut|Ana of pet-shop/);
   assert.equal(customers.size, 1, "the business does not change the customer id");
 });
+
+for (const kind of ["real", "sample"] as const) {
+  test(`erasing everything on the page removes past appointments and keeps upcoming ones (${kind} agent)`, async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "frontdesk-web-calendar-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const clock = { now: Date.parse("2027-01-05T08:00:00-03:00") }; // A Tuesday.
+    const calendars = new Map<string, Calendar>();
+    const { url } = await open(t, (memory, profile) => {
+      const calendar = new Calendar(profile, join(dir, `${profile.id}.json`), () => clock.now);
+      calendars.set(profile.id, calendar);
+      if (kind === "sample") return createSampleAgent(memory, calendar);
+      return createFrontDeskAgent({ memory, calendar, businessName: profile.name, provider: scriptedModel({ turns: ["unused"] }) });
+    });
+    const ana = await visitor(url);
+    const customerId = `visitor-${createHash("sha256").update(ana.cookie.split("=")[1]!).digest("hex")}`;
+    for (const calendar of calendars.values()) {
+      const service = calendar.services[0]!.id;
+      assert.equal(calendar.book(customerId, service, "2027-01-05", "10:00").status, "booked");
+      assert.equal(calendar.book(customerId, service, "2027-01-06", "10:00").status, "booked");
+    }
+    clock.now = Date.parse("2027-01-05T18:00:00-03:00");
+    assert.equal((await ana.post("/api/forget", { field: "everything" })).status, 200);
+    const stored = (id: string) => calendars.get(id)!.forgetPast(customerId);
+    assert.equal(stored(PET_SHOP), 0, "the past appointment was already erased");
+    assert.equal(stored(CLINIC), 1, "the other business was not touched");
+    assert.deepEqual(calendars.get(PET_SHOP)!.upcoming(customerId).map(({ date }) => date), ["2027-01-06"]);
+  });
+}
