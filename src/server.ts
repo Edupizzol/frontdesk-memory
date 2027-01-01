@@ -4,13 +4,10 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FrontDeskAgent } from "./agent.ts";
 import type { Approvals } from "./approvals.ts";
 import type { BusinessProfiles } from "./business-profiles.ts";
 import { FACT_FIELDS, type CustomerMemory, type FactField } from "./customer-memory.ts";
-
-export interface FrontDeskAgent {
-  reply(input: { customerId: string; chatId: string; message: string }): Promise<{ text: string }>;
-}
 
 export interface FrontDeskParts {
   memory: CustomerMemory;
@@ -115,7 +112,8 @@ export function createFrontDeskServer(parts: FrontDeskParts): Server {
     if (path === "/api/forget") {
       const field = body.field;
       if (field !== "everything" && !(FACT_FIELDS as readonly unknown[]).includes(field)) throw new PublicError(400, "Unknown fact.");
-      const result = await memory.forget(customerId, field as FactField | "everything");
+      // Through the agent, not the memory, so the value also leaves the chat history.
+      const result = await agent.forget(customerId, field as FactField | "everything");
       return { ...result, facts: await factsOf(customerId) };
     }
     if (path === "/api/approvals") {

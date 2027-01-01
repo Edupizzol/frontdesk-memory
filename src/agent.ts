@@ -1,5 +1,5 @@
 import { createProviderFromModel, messageToText, runAgent, tool, type Message, type ModelProvider } from "@future-agi/omega-core";
-import { FACT_FIELDS, type CustomerMemory, type Fact, type FactField } from "./customer-memory.ts";
+import { FACT_FIELDS, type CustomerMemory, type Fact, type FactField, type ForgetResult } from "./customer-memory.ts";
 
 export const DEFAULT_MODEL = "google:gemini-3.5-flash-lite";
 
@@ -12,6 +12,8 @@ const MAX_TOOL_TURNS = 3;
 
 export interface FrontDeskAgent {
   reply(input: { customerId: string; chatId: string; message: string }): Promise<{ text: string }>;
+  /** Erase facts from outside the chat, such as a button. Also drops chat history, which may still quote them. */
+  forget(customerId: string, field: FactField | "everything"): Promise<ForgetResult>;
 }
 
 export interface FrontDeskAgentOptions {
@@ -33,13 +35,21 @@ interface Chat {
 
 interface Customer {
   chats: Map<string, Chat>;
-  /** The reply in progress. Messages of one customer are answered one at a time. */
+  /** The reply or erasure in progress. Each customer's requests run one at a time. */
   lastReply: Promise<unknown>;
 }
 
 export function createFrontDeskAgent(options: FrontDeskAgentOptions): FrontDeskAgent {
   const provider = options.provider ?? providerFor(options.model ?? DEFAULT_MODEL);
   const customers = new Map<string, Customer>();
+
+  function inTurn<T>(customerId: string, task: (customer: Customer) => Promise<T>): Promise<T> {
+    const customer = customers.get(customerId) ?? { chats: new Map(), lastReply: Promise.resolve() };
+    customers.set(customerId, customer);
+    const result = customer.lastReply.then(() => task(customer));
+    customer.lastReply = result.catch(() => undefined);
+    return result;
+  }
 
   return {
     async reply({ customerId, chatId, message }) {
@@ -51,11 +61,15 @@ export function createFrontDeskAgent(options: FrontDeskAgentOptions): FrontDeskA
         return { text: `That message is too long for me. Please keep it under ${MAX_MESSAGE_CHARS} characters.` };
       }
 
-      const customer = customers.get(customerId) ?? { chats: new Map(), lastReply: Promise.resolve() };
-      customers.set(customerId, customer);
-      const answer = customer.lastReply.then(() => answerMessage(options, provider, customer, { customerId, chatId, text }));
-      customer.lastReply = answer.catch(() => undefined);
-      return { text: await answer };
+      return { text: await inTurn(customerId, (customer) => answerMessage(options, provider, customer, { customerId, chatId, text })) };
+    },
+
+    // Waits for a reply in progress, which could otherwise put the erased value back into the history.
+    forget(customerId, field) {
+      return inTurn(customerId, (customer) => {
+        customer.chats.clear();
+        return options.memory.forget(customerId, field);
+      });
     },
   };
 }

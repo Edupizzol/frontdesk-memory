@@ -215,3 +215,25 @@ test("a missing key gives a clear error", (t) => {
   process.chdir(join(file, "..")); // A folder without .env.
   assert.throws(() => createFrontDeskAgent({ memory, businessName: "Happy Paws" }), /GEMINI_API_KEY is missing/);
 });
+
+test("erasing from outside the chat waits for the reply in progress", async (t) => {
+  let started!: () => void;
+  let release!: () => void;
+  const replying = new Promise<void>((resolve) => (started = resolve));
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let lastRequest: ModelRequest | undefined;
+  const { memory, model } = setup(t, [
+    async () => { started(); await held; return "You live at 12 Palm Street."; },
+    (request) => { lastRequest = request; return "I don't know."; },
+  ]);
+  await memory.remember("ana", "address", "12 Palm Street", "c0");
+  const agent = createFrontDeskAgent({ memory, businessName: "Happy Paws", provider: model });
+  const reply = agent.reply({ customerId: "ana", chatId: "c1", message: "Where do I live?" });
+  await replying;
+  const erased = agent.forget("ana", "address");
+  release();
+  assert.match((await reply).text, /Palm Street/);
+  assert.deepEqual(await erased, { erased: 1, verified: true });
+  await agent.reply({ customerId: "ana", chatId: "c1", message: "And now?" });
+  assert.doesNotMatch(shown(lastRequest), /Palm Street/);
+});
