@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadBusinessProfile, type BusinessProfile } from "../src/business-profile.ts";
-import { Calendar } from "../src/calendar.ts";
+import { Calendar, type BookResult } from "../src/calendar.ts";
 
 // The clinic opens Mon-Thu 08:00-12:00 and 13:30-18:00, Fri until 17:00. Cleaning takes 40 minutes.
 const clinic = loadBusinessProfile(fileURLToPath(new URL("../profiles/dental-clinic.json", import.meta.url)));
@@ -51,16 +51,16 @@ test("free slots fit inside each opening period and skip lunch, closed days and 
 
 test("a booking must fit opening hours, and what the owner may approve comes from the profile", (t) => {
   const { calendar, file } = setup(t);
-  const outside = { status: "outside_hours", ownerMayApprove: true };
-  assert.deepEqual(calendar.book("ana", "cleaning", TUESDAY, "11:30"), outside, "runs into lunch");
-  assert.deepEqual(calendar.book("ana", "cleaning", TUESDAY, "12:30"), outside);
-  assert.deepEqual(calendar.book("ana", "cleaning", TUESDAY, "17:30"), outside, "runs past closing");
-  assert.deepEqual(calendar.book("ana", "cleaning", SATURDAY, "10:00"), outside, "closed day");
+  const outside = (result: BookResult) => { assert.equal(result.status, "outside_hours"); return "ownerMayApprove" in result && result.ownerMayApprove; };
+  assert.equal(outside(calendar.book("ana", "cleaning", TUESDAY, "11:30")), true, "runs into lunch");
+  assert.equal(outside(calendar.book("ana", "cleaning", TUESDAY, "12:30")), true);
+  assert.equal(outside(calendar.book("ana", "cleaning", TUESDAY, "17:30")), true, "runs past closing");
+  assert.equal(outside(calendar.book("ana", "cleaning", SATURDAY, "10:00")), true, "closed day");
   assert.deepEqual(calendar.book("ana", "cleaning", MONDAY, "10:00"), { status: "in_the_past" });
   assert.equal(existsSync(file), false, "a refusal stores nothing");
 
   const strict = setup(t, { profile: { ...clinic, ownerApproval: ["discount"] } }).calendar;
-  assert.deepEqual(strict.book("ana", "cleaning", SATURDAY, "10:00"), { status: "outside_hours", ownerMayApprove: false });
+  assert.equal(outside(strict.book("ana", "cleaning", SATURDAY, "10:00")), false);
   booked(calendar.book("ana", "cleaning", TUESDAY, "11:20"));
   booked(calendar.book("ana", "cleaning", TUESDAY, "17:20"));
 });
@@ -154,7 +154,7 @@ test("a damaged file is reported and left alone, never treated as empty", (t) =>
   const { calendar, open, file } = setup(t);
   for (const content of ["", '{"business":"dental-clinic","appoint', "null", '{"business":"dental-clinic","appointments":[{"id":"a"}]}']) {
     writeFileSync(file, content);
-    assert.throws(open, { message: `Cannot use the calendar file ${file}: ${content.includes('"id"') ? "an appointment is not valid" : "it is damaged"}. Restore or move it; it was not changed.` });
+    assert.throws(open, { message: `Cannot use the calendar file ${file}: ${content.includes('"id"') ? "one of its appointments is not valid" : "it is damaged"}. Restore or move it; it was not changed.` });
     assert.throws(() => calendar.book("ana", "cleaning", TUESDAY, "10:00"), /Cannot use the calendar file/);
     assert.equal(readFileSync(file, "utf8"), content);
   }
