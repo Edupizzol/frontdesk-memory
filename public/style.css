@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light;
+  --desk: #17352f;
+  --desk-light: #28564c;
+  --on-desk: #e9f2ed;
+  --paper: #f4f8f5;
+  --paper-line: #c3d2ca;
+  --ink: #14261f;
+  --ink-soft: #465a51;
+  --card: #ffdd80;
+  --card-line: #d3a93c;
+  --card-soft: #574511;
+  --red: #96190f;
+  --focus: #1456c4;
+  font: 1rem/1.5 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", "Noto Sans", sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background: var(--desk) radial-gradient(ellipse 70rem 40rem at 70% 0, var(--desk-light), transparent) no-repeat;
+}
+h1, h2, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+h1, h2 { font-size: 1.375rem; line-height: 1.2; text-wrap: balance; }
+button, input, select { font: inherit; color: inherit; }
+button, select, input { min-height: 2.75rem; border-radius: 4px; }
+button {
+  padding: .4rem .9rem;
+  border: 1px solid currentColor;
+  background: transparent;
+  cursor: pointer;
+}
+button:hover { text-decoration: underline; }
+button[aria-disabled="true"] { opacity: .6; cursor: progress; }
+
+/* Two tones, so the ring shows on the dark desk, the white paper and the yellow card. */
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
+
+.skip { position: absolute; left: 1rem; top: -4rem; padding: .6rem 1rem; background: #fff; color: var(--ink); z-index: 1; }
+.skip:focus { top: .5rem; }
+
+.top, main { max-width: 72rem; margin: auto; padding: 1rem; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; color: var(--on-desk); }
+.brand { font-size: 1.125rem; font-weight: 700; }
+nav { display: flex; gap: .25rem; }
+nav a { padding: .6rem .8rem; color: inherit; text-decoration: none; border-bottom: 3px solid transparent; }
+nav a:hover { text-decoration: underline; }
+nav a[aria-current] { border-color: var(--card); font-weight: 700; }
+.profile { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 .6rem; margin-left: auto; }
+.profile select { max-width: 100%; min-width: 0; padding: .3rem .5rem; border: 1px solid var(--on-desk); background: var(--desk); color: inherit; }
+.profile p { grid-column: 2; font-size: .875rem; }
+
+.notice { margin: 0 0 1rem; padding: 1rem; background: #fff; border-radius: 4px; }
+.notice button { margin-top: .6rem; }
+.sample { padding: .5rem .75rem; background: #dbe7f8; color: #16315c; font-size: .9375rem; }
+.status:empty { display: none; }
+
+.customer { display: grid; gap: 1.25rem; align-items: start; }
+.chat { display: flex; flex-direction: column; min-width: 0; background: var(--paper); border-radius: 6px; overflow: clip; overflow-clip-margin: 6px; }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; padding: 1rem; }
+.bar p { color: var(--ink-soft); }
+.log { height: 21rem; max-height: 55vh; padding: 1rem; overflow-y: auto; border-block: 1px solid var(--paper-line); background: #fff; }
+.log:focus-visible { outline-offset: -3px; box-shadow: none; }
+.entry { max-width: 34rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+.entry b { display: block; font-size: .875rem; color: var(--ink-soft); }
+.entry.you { width: fit-content; max-width: 85%; margin-left: auto; padding: .5rem .8rem; background: var(--desk); color: #fff; border-radius: 6px; }
+.entry.you b { color: #c9dcd4; }
+.entry.failed p { color: var(--red); }
+.entry button { margin-top: .4rem; }
+
+.next { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; padding: .75rem 1rem 0; }
+.next button { text-align: left; border-style: dashed; }
+form { padding: .75rem 1rem 1rem; }
+form label { display: block; margin-bottom: .25rem; font-weight: 700; }
+form div { display: flex; gap: .5rem; }
+form input { flex: 1; min-width: 0; padding: .4rem .7rem; border: 1px solid var(--ink-soft); background: #fff; }
+form button { background: var(--desk); border-color: var(--desk); color: #fff; }
+.jump { padding: 0 1rem 1rem; color: inherit; }
+
+/* The customer's index card: red rule under the title, ruled lines between facts. */
+.card { min-width: 0; padding: 1.1rem 1.25rem 1.25rem; background: var(--card); border-radius: 3px; box-shadow: 0 .75rem 2rem rgb(0 0 0 / .3); }
+.card h2 { padding-bottom: .7rem; border-bottom: 2px solid var(--red); }
+.card > p { padding-top: .8rem; }
+.card li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 .75rem; padding: .7rem 0; border-bottom: 1px solid var(--card-line); }
+.card li > div { min-width: 0; overflow-wrap: anywhere; }
+.card .field, .card .source { font-size: .9375rem; color: var(--card-soft); }
+.card .value { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+.card del { display: block; color: var(--card-soft); }
+.card .fresh .value { animation: written .5s ease-out; }
+.erase { color: var(--red); }
+#erase-all { margin-top: 1rem; }
+@keyframes written { from { transform: translateX(-.5rem); opacity: .3; } }
+
+.owner { max-width: 46rem; padding: 1.25rem; background: var(--paper); border-radius: 6px; }
+.owner > * + * { margin-top: 1rem; }
+.owner li { padding: 1rem 0; border-top: 1px solid var(--paper-line); }
+.owner li p { color: var(--ink-soft); }
+.owner li .request { color: var(--ink); font-size: 1.125rem; font-weight: 700; }
+.owner li div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+.owner .approve { background: var(--desk); border-color: var(--desk); color: #fff; }
+
+dialog { max-width: min(28rem, calc(100vw - 2rem)); padding: 1.25rem; border: 0; border-radius: 6px; color: var(--ink); }
+dialog::backdrop { background: rgb(8 24 20 / .7); }
+dialog p { margin: .6rem 0 1.1rem; }
+dialog div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.danger { background: var(--red); border-color: var(--red); color: #fff; }
+
+@media (min-width: 52rem) {
+  .customer { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .log { height: calc(100vh - 27rem); min-height: 16rem; max-height: 34rem; }
+  .jump { display: none; }
+}
+@media (max-width: 40rem) {
+  .top, main { padding: .75rem; }
+  .profile { margin-left: 0; width: 100%; grid-template-columns: minmax(0, 1fr); }
+  .profile p { grid-column: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card .fresh .value { animation: none; }
+}

@@ -1,0 +1,316 @@
+const $ = (id) => document.getElementById(id);
+
+const FIELD_LABELS = {
+  name: "Name",
+  phone: "Phone",
+  address: "Address",
+  preferred_time: "Preferred time",
+  preferred_staff: "Preferred staff",
+  reminder_channel: "Reminders by",
+  books_for: "Books for",
+};
+
+let facts = [];
+let chat = 0;
+let busy = false;
+let agentName = "Front desk";
+let profiles = [];
+/** What the visitor has tried so far, used only to suggest the next step. */
+const tried = { changed: false, asked: false, forgot: false };
+
+/** All text goes through textContent, so nothing a customer or agent writes can become markup. */
+function element(tag, { text, ...properties } = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  if (text !== undefined) node.textContent = text;
+  node.append(...children);
+  return node;
+}
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new Error("The front desk is not reachable. Check your connection and try again.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? "Something went wrong. Try again.");
+  return data;
+}
+
+/** One action at a time. aria-disabled keeps keyboard focus, which the disabled attribute would drop. */
+async function exclusively(task) {
+  if (busy) return;
+  setBusy(true);
+  try {
+    await task();
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setBusy(value) {
+  busy = value;
+  for (const button of document.querySelectorAll("[data-action]")) button.setAttribute("aria-disabled", String(value));
+}
+
+// Chat
+
+function addEntry(kind, author, text, ...extra) {
+  const entry = element("div", { className: `entry ${kind}` }, element("b", { text: author }), element("p", { text }), ...extra);
+  $("log").append(entry);
+  $("log").scrollTop = $("log").scrollHeight;
+  return entry;
+}
+
+const selectedProfile = () => profiles.find((profile) => profile.id === $("profile").value);
+
+async function openChat() {
+  ({ chat } = await api("/api/chats", {}));
+  $("log").replaceChildren();
+  $("chat-title").textContent = `Chat ${chat}`;
+  addEntry("desk", agentName, selectedProfile()?.greeting ?? "How can the front desk help?");
+  showFacts(facts);
+}
+
+const newChat = () => exclusively(async () => {
+  try {
+    await openChat();
+    $("message").focus();
+  } catch (error) {
+    addEntry("failed", "Not started", error.message);
+  }
+});
+
+const send = (text) => exclusively(async () => {
+  const mine = addEntry("you", "You", text);
+  const waiting = addEntry("desk", agentName, "Writing a reply…");
+  try {
+    if (!chat) ({ chat } = await api("/api/chats", {}));
+    const { reply, facts: latest } = await api("/api/messages", { chat, message: text });
+    waiting.remove();
+    addEntry("desk", agentName, reply);
+    if (/remember|know/i.test(text)) tried.asked = true;
+    showFacts(latest, facts);
+  } catch (error) {
+    waiting.remove();
+    const retry = element("button", { type: "button", text: "Try again" });
+    const failed = addEntry("failed", "Not answered", error.message, retry);
+    retry.addEventListener("click", () => {
+      if (busy) return;
+      mine.remove();
+      failed.remove();
+      $("message").focus();
+      send(text);
+    });
+  }
+});
+
+/** Walks a first-time visitor through telling, changing, returning and forgetting. */
+function suggestNext() {
+  const address = facts.find((fact) => fact.field === "address");
+  let label = "Try saying";
+  let text = "I live at 12 Palm Street";
+  if (tried.forgot && !address) {
+    label = "You have tried it all. Or tell it something else:";
+    text = "I prefer weekday mornings";
+  } else if (address && address.chat === chat) {
+    if (tried.changed) {
+      label = "Now come back later";
+      text = "Start new chat";
+    } else {
+      label = "Now change it";
+      text = address.value === "80 Lake Avenue" ? "I moved to 12 Palm Street" : "I moved to 80 Lake Avenue";
+    }
+  } else if (address) {
+    label = tried.asked ? "Now ask it to forget" : "New chat, same memory. Ask";
+    text = tried.asked ? "Forget my address" : "What do you remember about me?";
+  }
+  $("next-label").textContent = label;
+  $("next-button").textContent = text;
+  $("next").hidden = false;
+}
+
+// Memory card
+
+function showFacts(latest, before) {
+  facts = latest;
+  const rows = facts.map((fact) => {
+    const old = before?.find((item) => item.field === fact.field);
+    const fresh = before && old?.learnedAt !== fact.learnedAt;
+    if (fresh && old) tried.changed = true;
+    const label = FIELD_LABELS[fact.field] ?? fact.field;
+    const time = new Date(fact.learnedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+    const erase = element("button", { type: "button", className: "erase", text: "Erase" });
+    erase.dataset.action = "";
+    erase.setAttribute("aria-label", `Erase ${label.toLowerCase()}`);
+    erase.addEventListener("click", () => eraseFact(fact.field, label));
+    const details = element("div", {},
+      element("p", { className: "field", text: label }),
+      ...(fresh && old ? [element("del", { text: old.value })] : []),
+      element("p", { className: "value", text: fact.value }),
+      element("p", { className: "source", text: `From ${fact.chat === chat ? "this chat" : fact.chat ? `chat ${fact.chat}` : "an earlier chat"}, ${time}` }));
+    return element("li", { className: fresh ? "fresh" : "" }, details, erase);
+  });
+  if (before?.some((old) => !facts.some((fact) => fact.field === old.field))) tried.forgot = true;
+  $("facts").replaceChildren(...rows);
+  $("count").textContent = facts.length;
+  $("memory-empty").textContent = "Your card is blank. Tell the front desk something, and it will be written here.";
+  $("memory-empty").hidden = facts.length > 0;
+  $("erase-all").hidden = facts.length === 0;
+  $("memory-status").textContent = "";
+  if (busy) setBusy(true);
+  suggestNext();
+}
+
+async function forget(field, label) {
+  const result = await api("/api/forget", { field });
+  showFacts(result.facts, facts);
+  // The button that was pressed is gone, so focus moves to the card title.
+  $("memory-title").focus();
+  $("memory-status").textContent = result.verified
+    ? `${label} erased, older values included. Checked: nothing was left behind.`
+    : `${label} erased, but the check could not confirm that nothing was left behind.`;
+}
+
+const showEraseError = (error) => { $("memory-status").textContent = `Not erased. ${error.message}`; };
+
+const eraseFact = (field, label) => exclusively(() => forget(field, label).catch(showEraseError));
+
+const eraseEverything = () => exclusively(async () => {
+  try {
+    await forget("everything", "Everything");
+  } catch (error) {
+    return showEraseError(error);
+  }
+  const outcome = $("memory-status").textContent;
+  // The old conversation still shows the erased facts, so it is closed too.
+  try {
+    await openChat();
+  } catch {
+    chat = 0;
+    $("log").replaceChildren();
+  }
+  $("memory-status").textContent = outcome;
+});
+
+// Owner view
+
+async function loadApprovals() {
+  $("approvals-retry").hidden = true;
+  $("owner-status").textContent = "Loading requests…";
+  try {
+    const { sample, items } = await api("/api/approvals");
+    $("approvals-sample").hidden = !sample;
+    $("owner-status").textContent = items.some((item) => item.status === "pending") ? "" : "Nothing is waiting for you.";
+    $("approvals").replaceChildren(...items.map(approvalRow));
+  } catch (error) {
+    $("owner-status").textContent = error.message;
+    $("approvals-retry").hidden = false;
+  }
+}
+
+function approvalRow(item) {
+  const row = element("li", {},
+    element("p", { className: "request", text: item.request }),
+    element("p", { text: `${item.customer}. ${item.reason}.` }));
+  if (item.status !== "pending") {
+    row.append(element("p", { text: item.status === "approved" ? "Approved" : "Declined" }));
+    return row;
+  }
+  const button = (text, decision, className) => {
+    const node = element("button", { type: "button", text, className });
+    node.dataset.action = "";
+    node.setAttribute("aria-label", `${text}: ${item.request}`);
+    node.addEventListener("click", () => decide(item, decision));
+    return node;
+  };
+  row.append(element("div", {}, button("Approve", "approved", "approve"), button("Decline", "declined", "")));
+  return row;
+}
+
+const decide = (item, decision) => exclusively(async () => {
+  try {
+    await api("/api/approvals", { id: item.id, decision });
+    await loadApprovals();
+    $("owner-title").focus();
+    $("owner-status").textContent = `${decision === "approved" ? "Approved" : "Declined"}: ${item.request}.`;
+  } catch (error) {
+    $("owner-status").textContent = error.message;
+  }
+});
+
+function showView() {
+  const owner = location.hash === "#owner";
+  $("customer-view").hidden = owner;
+  $("owner-view").hidden = !owner;
+  for (const link of document.querySelectorAll("nav a")) {
+    if ((link.hash === "#owner") === owner) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (owner) loadApprovals();
+}
+
+// Start
+
+async function start() {
+  $("load-error").hidden = true;
+  try {
+    const state = await api("/api/state");
+    facts = state.facts;
+    profiles = state.profiles.items;
+    agentName = state.agentIsSample ? "Scripted sample" : "Front desk";
+    $("agent-sample").hidden = !state.agentIsSample;
+    $("profile-sample").hidden = $("profile-note").hidden = !state.profiles.sample;
+    $("profile").replaceChildren(...profiles.map(({ id, name }) => element("option", { value: id, text: name })));
+    $("profile").disabled = false;
+    showProfile();
+    await openChat();
+  } catch (error) {
+    $("memory-empty").textContent = "Your card could not be opened.";
+    $("load-error").firstElementChild.textContent = error.message;
+    $("load-error").hidden = false;
+  }
+}
+
+function showProfile() {
+  const profile = selectedProfile();
+  if (profile) $("business-name").textContent = profile.name;
+}
+
+$("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("message").value.trim();
+  if (!text || busy) return;
+  $("message").value = "";
+  send(text);
+});
+$("next-button").addEventListener("click", () => {
+  if ($("next-button").textContent === "Start new chat") newChat();
+  else send($("next-button").textContent);
+});
+$("new-chat").addEventListener("click", newChat);
+// A greeting belongs to a business, so choosing another one opens a new chat.
+$("profile").addEventListener("change", () => {
+  showProfile();
+  exclusively(() => openChat().catch((error) => addEntry("failed", "Not started", error.message)));
+});
+$("erase-all").addEventListener("click", () => { if (!busy) $("confirm").showModal(); });
+$("confirm-no").addEventListener("click", () => $("confirm").close());
+$("confirm-yes").addEventListener("click", () => {
+  $("confirm").close();
+  eraseEverything();
+});
+$("approvals-retry").addEventListener("click", loadApprovals);
+$("reload").addEventListener("click", () => exclusively(start));
+window.addEventListener("hashchange", () => {
+  showView();
+  if (location.hash === "#owner") $("owner-title").focus();
+});
+showView();
+exclusively(start);
