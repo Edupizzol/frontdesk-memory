@@ -290,7 +290,23 @@ function providerFor(model: string): ModelProvider {
     if (!process.env.GEMINI_API_KEY?.trim()) {
       throw new Error("GEMINI_API_KEY is missing. Copy .env.example to .env and put your Gemini API key in it.");
     }
-    return createProviderFromModel(model, { fetch: createPatientFetch() });
+    return createProviderFromModel(model, { fetch: withOneSystemMessage(createPatientFetch()) });
   }
   return createProviderFromModel(model);
+}
+
+/**
+ * Gemini obeys only the last system message. After a tool call Omega adds a short one at the end, which would
+ * replace the whole prompt, so the model would invent the opening hours. This joins them all into the first.
+ */
+function withOneSystemMessage(send: typeof fetch): typeof fetch {
+  return (input, init) => {
+    if (typeof init?.body !== "string") return send(input, init);
+    const body = JSON.parse(init.body) as { messages: { role: string; content: string }[] };
+    const system = body.messages.filter(({ role }) => role === "system");
+    if (system.length < 2) return send(input, init);
+    const content = system.map((message) => message.content).join("\n\n");
+    const messages = [{ role: "system", content }, ...body.messages.filter(({ role }) => role !== "system")];
+    return send(input, { ...init, body: JSON.stringify({ ...body, messages }) });
+  };
 }

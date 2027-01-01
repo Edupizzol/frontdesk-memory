@@ -203,6 +203,31 @@ test("the default model is called with the expected request, replayed offline", 
   assert.doesNotMatch(JSON.stringify(first!.body), /customer-77/, "the customer id stays in the application");
 });
 
+test("Gemini gets one system message with the whole prompt on every call, also after a tool", async (t) => {
+  const key = process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (key === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = key;
+  });
+  process.env.GEMINI_API_KEY = "fake";
+  const sent: { messages: { role: string; content: string }[] }[] = [];
+  const answers = [
+    { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "remember", arguments: '{"field":"name","value":"Ana"}' } }] },
+    { content: "We close at 17:00." },
+  ];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    sent.push(JSON.parse(init.body as string));
+    const choice = { index: 0, delta: { role: "assistant", ...answers[sent.length - 1] }, finish_reason: "stop" };
+    return new Response(`data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  });
+  const { memory } = setup(t, ["unused"]);
+  const agent = createFrontDeskAgent({ memory, businessName: "Happy Paws", instructions: "Open 9 to 17." });
+  await agent.reply({ customerId: "ana", chatId: "c1", message: "I am Ana. When do you close?" });
+  assert.deepEqual(sent.map(({ messages }) => messages.map(({ role }) => role)), [["system", "user"], ["system", "user", "assistant", "tool"]]);
+  for (const { messages } of sent) assert.match(messages[0]!.content, /Happy Paws[\s\S]*Open 9 to 17\./);
+  assert.match(sent[1]!.messages[0]!.content, /\[BUDGET\]/, "Omega still adds its note, so this test still covers the problem");
+});
+
 test("a missing key gives a clear error", (t) => {
   const key = process.env.GEMINI_API_KEY;
   const cwd = process.cwd();
