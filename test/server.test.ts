@@ -32,10 +32,9 @@ async function open(t: TestContext, createAgent: CreateAgent = sampleAgent) {
   const server = createFrontDeskServer({
     businesses: profiles.map((profile) => {
       const memory = new CustomerMemory(join(dir, `${profile.id}.json`));
-      return { id: profile.id, name: profile.name, memory, agent: createAgent(memory, profile) };
+      return { id: profile.id, name: profile.name, memory, agent: createAgent(memory, profile), approvals: createSampleApprovals() };
     }),
     agentIsSample: createAgent === sampleAgent,
-    approvals: createSampleApprovals(),
     logError: (error) => errors.push(error),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -174,8 +173,9 @@ test("an agent failure gives a plain message and leaks nothing", async (t) => {
 test("a sample approval can be decided once", async (t) => {
   const { url } = await open(t);
   const owner = await visitor(url);
-  const { sample, items } = await (await fetch(`${url}/api/approvals`)).json();
+  const { sample, items } = await (await fetch(`${url}/api/approvals?business=${PET_SHOP}`)).json();
   assert.equal(sample, true);
+  assert.equal((await fetch(`${url}/api/approvals`)).status, 400, "a business must be named");
   const decision = { id: items[0].id, decision: "approved" };
   assert.equal((await owner.post("/api/approvals", decision)).status, 200);
   assert.equal((await owner.post("/api/approvals", decision)).status, 409);
@@ -232,7 +232,7 @@ test("refuses a missing or unknown business everywhere and stores nothing", asyn
   const { url, errors } = await open(t);
   const ana = await visitor(url);
   for (const business of [undefined, null, "", "bike-repair", "../pet-shop", "__proto__", 1, [PET_SHOP]]) {
-    for (const [path, body] of [["/api/chats", {}], ["/api/messages", { chat: 1, message: "My name is Ana" }], ["/api/forget", { field: "name" }]] as const) {
+    for (const [path, body] of [["/api/chats", {}], ["/api/messages", { chat: 1, message: "My name is Ana" }], ["/api/forget", { field: "name" }], ["/api/approvals", { id: "a1", decision: "approved" }]] as const) {
       const response = await ana.post(path, { ...body, business });
       assert.equal(response.status, 400, `${path} ${business}`);
       assert.match((await response.json()).error, /^Unknown business/);

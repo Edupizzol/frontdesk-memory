@@ -9,19 +9,19 @@ import type { Approvals } from "./approvals.ts";
 import { FACT_FIELDS, type CustomerMemory, type FactField } from "./customer-memory.ts";
 import { limitMessage } from "./rate-limit.ts";
 
-/** Each business has its own memory and agent, so a fact told to one cannot reach another. */
+/** Each business has its own memory, agent and requests to the owner, so a fact told to one cannot reach another. */
 export interface Business {
   id: string;
   name: string;
   memory: CustomerMemory;
   agent: FrontDeskAgent;
+  approvals: Approvals;
 }
 
 export interface FrontDeskParts {
   businesses: Business[];
   /** True for the scripted stand-in. The interface then says that no AI is answering. */
   agentIsSample: boolean;
-  approvals: Approvals;
   /** Turn on when the page is served over HTTPS. */
   secureCookie?: boolean;
   logError?: (error: unknown) => void;
@@ -58,7 +58,7 @@ class PublicError extends Error {
 }
 
 export function createFrontDeskServer(parts: FrontDeskParts): Server {
-  const { businesses, approvals } = parts;
+  const { businesses } = parts;
   const logError = parts.logError ?? console.error;
   // Requests are matched against this list and never turned into a path, so they cannot leave public/.
   const publicFiles = new Set(readdirSync(PUBLIC_DIR).filter((name) => CONTENT_TYPES[extname(name)]));
@@ -105,7 +105,10 @@ export function createFrontDeskServer(parts: FrontDeskParts): Server {
       }
       return { facts: await factsOf(business, customerIdOf(token)) };
     }
-    if (path === "/api/approvals") return { sample: approvals.sample, items: await approvals.list() };
+    if (path === "/api/approvals") {
+      const { approvals } = findBusiness(query.get("business"));
+      return { sample: approvals.sample, items: await approvals.list() };
+    }
     throw new PublicError(404, "Not found.");
   }
 
@@ -137,11 +140,13 @@ export function createFrontDeskServer(parts: FrontDeskParts): Server {
       return { ...result, facts: await factsOf(business, customerId) };
     }
     if (path === "/api/approvals") {
+      // The owner view has no sign-in, so anyone who can open the page can decide. The chat cannot reach this.
+      const { approvals } = findBusiness(body.business);
       const { id, decision } = body;
       if (typeof id !== "string" || (decision !== "approved" && decision !== "declined")) throw new PublicError(400, "Unknown decision.");
-      const approval = await approvals.decide(id, decision);
-      if (!approval) throw new PublicError(409, "This request was already decided. Reload to see the latest list.");
-      return approval;
+      const result = await approvals.decide(id, decision);
+      if ("refused" in result) throw new PublicError(409, result.refused);
+      return result;
     }
     throw new PublicError(404, "Not found.");
   }

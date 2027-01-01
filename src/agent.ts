@@ -1,4 +1,6 @@
 import { createProviderFromModel, messageToText, runAgent, tool, type Message, type ModelProvider } from "@future-agi/omega-core";
+import { approvalTools, approvalsPrompt, requestsText } from "./approval-tools.ts";
+import type { ApprovalQueue } from "./approvals.ts";
 import { calendarPrompt, calendarTools, upcomingText, type CalendarTurn, type Offer } from "./calendar-tools.ts";
 import type { Calendar } from "./calendar.ts";
 import { FACT_FIELDS, type CustomerMemory, type Fact, type FactField, type ForgetResult } from "./customer-memory.ts";
@@ -27,6 +29,8 @@ export interface FrontDeskAgentOptions {
   instructions?: string;
   /** Lets the agent book, move and cancel appointments. Without it the agent only talks and remembers. */
   calendar?: Calendar;
+  /** Lets the agent ask the owner for an exception. It needs the calendar. The agent never decides one. */
+  approvals?: ApprovalQueue;
   /** An Omega `vendor:model` name. Ignored when `provider` is given. */
   model?: string;
   /** Replaces the real model, so tests need no key and no network. */
@@ -77,6 +81,8 @@ export function createFrontDeskAgent(options: FrontDeskAgentOptions): FrontDeskA
       return inTurn(customerId, (customer) => {
         dropHistory(customer, field !== "everything" && field !== "preferred_time");
         if (field === "everything") options.calendar?.forgetPast(customerId);
+        if (field === "everything") options.approvals?.forget(customerId);
+        else options.approvals?.forgetDetails(customerId);
         return options.memory.forget(customerId, field);
       });
     },
@@ -89,7 +95,7 @@ async function answerMessage(
   customer: Customer,
   { customerId, chatId, text }: { customerId: string; chatId: string; text: string },
 ): Promise<string> {
-  const { memory, calendar } = options;
+  const { memory, calendar, approvals } = options;
   const chat = openChat(customer, chatId);
 
   // The question and the erasure are both handled here, without the model, so it can neither skip the
@@ -99,6 +105,7 @@ async function answerMessage(
   if (confirmed) {
     customer.chats.clear();
     calendar?.forgetPast(customerId);
+    approvals?.forget(customerId);
     const { verified } = await memory.forget(customerId, "everything");
     if (!verified) {
       const kept = calendar ? " Your upcoming appointments stay until you cancel them." : "";
@@ -116,6 +123,7 @@ async function answerMessage(
     heard: [previous ? messageToText(previous) : "", text].join("\n"),
     offeredBefore: chat.offer?.starts ?? [],
     changed: false,
+    requestsChanged: false,
   };
   // Old messages may still contain a value that was just replaced or erased, in any wording and in any
   // of the customer's chats. Dropping them is the only sure way to keep it from coming back.
@@ -171,12 +179,13 @@ async function answerMessage(
       const targets = stored.filter((fact) => fields.includes(fact.field));
       // Naming every field, in one call or several, is also erasing everything.
       const wouldEraseAll = targets.length === stored.length && targets.length + turn.erasedFacts > 1;
-      const somethingHeld = stored.length > 0 || calendar?.hasAppointments(customerId);
+      const somethingHeld = stored.length > 0 || calendar?.hasAppointments(customerId) || approvals?.hasRequests(customerId);
       if ((fields.includes("everything") && somethingHeld) || (stored.length && wouldEraseAll)) {
         turn.needsConfirmation = true;
         return { status: "waiting_for_customer_confirmation" };
       }
       detailsChanged(!fields.some((field) => field === "preferred_time" || field === "everything" || field === "this_chat"));
+      approvals?.forgetDetails(customerId);
       let verified = true;
       for (const { field } of targets) {
         verified = (await memory.forget(customerId, field)).verified && verified;
@@ -192,9 +201,13 @@ async function answerMessage(
     const result = await runAgent(
       {
         name: "Front desk",
-        instructions: [buildPrompt(options, facts), calendar && calendarPrompt(calendar, customerId, chat.offer)].filter(Boolean).join("\n\n"),
+        instructions: [buildPrompt(options, facts), calendar && calendarPrompt(calendar, customerId, chat.offer), approvals && approvalsPrompt(approvals, customerId)].filter(Boolean).join("\n\n"),
         model: provider.id,
-        tools: [remember, recall, forget, ...(calendar ? calendarTools(calendar, customerId, calendarTurn) : [])],
+        tools: [
+          remember, recall, forget,
+          ...(calendar ? calendarTools(calendar, customerId, calendarTurn, approvals) : []),
+          ...(calendar && approvals ? approvalTools(approvals, calendar, customerId, () => { calendarTurn.requestsChanged = true; }) : []),
+        ],
       },
       text,
       {
@@ -205,15 +218,16 @@ async function answerMessage(
     );
     answer = messageToText({ role: "assistant", content: result.content }).trim() || "Sorry, I did not get that. Could you say it another way?";
   } catch (error) {
-    if (!calendar || !calendarTurn.changed) throw error;
-    // The appointment did change, so an error alone would mislead the customer.
-    answer = `I could not finish my answer, but your calendar was updated. ${upcomingText(calendar, customerId)}`;
+    if (!calendar || !(calendarTurn.changed || calendarTurn.requestsChanged)) throw error;
+    // Something did change, so an error alone would mislead the customer.
+    const what = calendarTurn.changed ? "your calendar was updated" : "your requests to the owner were updated";
+    answer = `I could not finish my answer, but ${what}. ${currentState(options, customerId, calendarTurn)}`;
   }
 
   let reply = answer;
   if (turn.needsConfirmation) {
-    reply = eraseQuestion(await memory.recall(customerId), calendar !== undefined);
-    if (calendar && calendarTurn.changed) reply = `${upcomingText(calendar, customerId)} ${reply}`;
+    reply = eraseQuestion(await memory.recall(customerId), calendar !== undefined, approvals?.hasRequests(customerId) ?? false);
+    if (calendarTurn.changed || calendarTurn.requestsChanged) reply = `${currentState(options, customerId, calendarTurn)} ${reply}`;
   }
 
   // Only words are kept, never tool calls. A message that changed a detail may quote the old value, so a
@@ -227,6 +241,14 @@ async function answerMessage(
   );
   current.history = current.history.slice(-MAX_HISTORY_MESSAGES);
   return reply;
+}
+
+/** What this message changed, in words written by code. */
+function currentState({ calendar, approvals }: FrontDeskAgentOptions, customerId: string, { changed, requestsChanged }: CalendarTurn): string {
+  return [
+    calendar && changed && upcomingText(calendar, customerId),
+    approvals && requestsChanged && requestsText(approvals, customerId),
+  ].filter(Boolean).join(" ");
 }
 
 /** Drops what was said in every chat. Offered times may stay, unless they would hint at an erased preference. */
@@ -261,11 +283,12 @@ function buildPrompt({ businessName, instructions }: FrontDeskAgentOptions, fact
   ].filter(Boolean).join("\n\n");
 }
 
-function eraseQuestion(facts: Fact[], hasCalendar: boolean): string {
+function eraseQuestion(facts: Fact[], hasCalendar: boolean, hasRequests: boolean): string {
   const fields = facts.map((fact) => fact.field.replaceAll("_", " ")).join(", ");
   const question = `This will erase everything I have stored about you${fields && ` (${fields})`}, and it cannot be undone.`;
   const kept = hasCalendar ? " That includes past appointments, but upcoming ones stay until you cancel them." : "";
-  return `${question}${kept} Reply "yes" to confirm.`;
+  const requests = hasRequests ? " Your requests to the owner are erased too, so a pending one will not be answered." : "";
+  return `${question}${kept}${requests} Reply "yes" to confirm.`;
 }
 
 const YES = new Set(["yes", "yeah", "yep", "sure", "ok", "okay", "confirm", "confirmed", "sim", "sí", "si"]);

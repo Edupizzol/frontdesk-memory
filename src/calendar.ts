@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { BusinessProfile, Service } from "./business-profile.ts";
 import { TimeZoneClock, addDays, daysBetween, isDate, isTime, weekdayOf, type LocalTime } from "./local-time.ts";
+import { RecordFile, newId } from "./record-file.ts";
 
 const MINUTE = 60_000;
 const ROUND_TO = 15 * MINUTE;
@@ -67,13 +65,19 @@ export interface SlotResult {
 export type Refusal =
   | { status: "in_the_past" }
   /** ownerMayApprove comes from the profile. Nothing was requested from the owner. */
-  | { status: "outside_hours"; ownerMayApprove: boolean }
+  | { status: "outside_hours"; ownerMayApprove: boolean; start: number }
   | { status: "taken" };
 
 /** The time is free, but customerChose said no, so nothing changed. */
 export type NotChosen = { status: "not_chosen"; start: number };
 /** Decides whether the customer really asked for this start. The model's word is not enough. */
 export type CustomerChose = (start: number) => boolean;
+
+export interface ChangeOptions {
+  customerChose?: CustomerChose;
+  /** Set only when the owner approved this very request. Skips opening hours and the limit per customer, nothing else. */
+  ownerApproved?: boolean;
+}
 
 export type BookResult =
   | { status: "booked" | "already_booked"; appointment: Appointment }
@@ -93,7 +97,7 @@ export type CancelResult = { status: "cancelled"; appointment: Appointment } | N
 export class Calendar {
   readonly services: readonly Service[];
   readonly #profile: BusinessProfile;
-  readonly #filePath: string;
+  readonly #file: RecordFile<StoredAppointment>;
   readonly #clock: () => number;
   readonly #zone: TimeZoneClock;
 
@@ -101,10 +105,10 @@ export class Calendar {
   constructor(profile: BusinessProfile, filePath: string, clock: () => number = Date.now) {
     this.services = profile.services;
     this.#profile = profile;
-    this.#filePath = filePath;
+    this.#file = new RecordFile({ filePath, business: profile.id, label: "calendar", key: "appointments", isValid: isStoredAppointment });
     this.#clock = clock;
     this.#zone = new TimeZoneClock(profile.timeZone);
-    this.#load();
+    this.#file.load();
   }
 
   get ownerMayApproveOutsideHours(): boolean {
@@ -126,7 +130,7 @@ export class Calendar {
     if (days > MAX_RANGE_DAYS) throw new Error(`Search at most ${MAX_RANGE_DAYS} days at a time`);
     if (toDate < this.now().date) throw new Error(`Those dates are in the past. Today is ${this.now().date}`);
 
-    const busy = this.#load();
+    const busy = this.#file.load();
     const soonest = Math.ceil(this.#clock() / ROUND_TO) * ROUND_TO;
     // Over several days, each one gets a share, or the first day would use up the whole limit.
     const perDay = Math.max(2, Math.ceil(limit / days));
@@ -166,61 +170,61 @@ export class Calendar {
   /** The slots among these starts that can still be booked. */
   stillFree(serviceId: string, starts: number[]): Slot[] {
     const length = this.#service(serviceId).durationMinutes * MINUTE;
-    const appointments = this.#load();
+    const appointments = this.#file.load();
     return starts
       .filter((start) => !this.#refuse(appointments, start, start + length))
       .map((start) => this.#slot(start));
   }
 
-  book(customerId: string, serviceId: string, date: string, time: string, customerChose: CustomerChose = () => true): BookResult {
+  book(customerId: string, serviceId: string, date: string, time: string, { customerChose, ownerApproved }: ChangeOptions = {}): BookResult {
     requireCustomer(customerId);
     const length = this.#service(serviceId).durationMinutes * MINUTE;
-    const appointments = this.#load();
+    const appointments = this.#file.load();
     const start = this.#startAt(date, time);
 
     const same = appointments.find(
       (held) => held.customerId === customerId && held.serviceId === serviceId && Date.parse(held.start) === start,
     );
     if (same) return { status: "already_booked", appointment: this.#view(same) };
-    const refusal = this.#refuse(appointments, start, start + length);
+    const refusal = this.#refuse(appointments, start, start + length, ownerApproved);
     if (refusal) return refusal;
-    if (this.upcoming(customerId).length >= MAX_UPCOMING) return { status: "too_many_appointments" };
-    if (!customerChose(start)) return { status: "not_chosen", start };
+    if (!ownerApproved && this.upcoming(customerId).length >= MAX_UPCOMING) return { status: "too_many_appointments" };
+    if (customerChose && !customerChose(start)) return { status: "not_chosen", start };
 
     const appointment = { id: newId(appointments), customerId, serviceId, ...times(start, length) };
-    this.#save([...appointments, appointment]);
+    this.#file.save([...appointments, appointment]);
     return { status: "booked", appointment: this.#view(appointment) };
   }
 
   /** Moves an appointment, keeping its service and length. When the new time is refused, nothing changes. */
-  reschedule(customerId: string, appointmentId: string, date: string, time: string, customerChose: CustomerChose = () => true): RescheduleResult {
-    const appointments = this.#load();
+  reschedule(customerId: string, appointmentId: string, date: string, time: string, { customerChose, ownerApproved }: ChangeOptions = {}): RescheduleResult {
+    const appointments = this.#file.load();
     const old = this.#ownToChange(appointments, customerId, appointmentId);
     if ("status" in old) return old;
     const start = this.#startAt(date, time);
     const length = Date.parse(old.end) - Date.parse(old.start);
     const others = appointments.filter((held) => held !== old);
-    const refusal = this.#refuse(others, start, start + length);
+    const refusal = this.#refuse(others, start, start + length, ownerApproved);
     if (refusal) return refusal;
-    if (!customerChose(start)) return { status: "not_chosen", start };
+    if (customerChose && !customerChose(start)) return { status: "not_chosen", start };
 
     const moved = { ...old, ...times(start, length) };
-    this.#save([...others, moved]);
+    this.#file.save([...others, moved]);
     return { status: "rescheduled", appointment: this.#view(moved) };
   }
 
   cancel(customerId: string, appointmentId: string): CancelResult {
-    const appointments = this.#load();
+    const appointments = this.#file.load();
     const old = this.#ownToChange(appointments, customerId, appointmentId);
     if ("status" in old) return old;
-    this.#save(appointments.filter((held) => held !== old));
+    this.#file.save(appointments.filter((held) => held !== old));
     return { status: "cancelled", appointment: this.#view(old) };
   }
 
   /** One customer's appointments that are not over yet, soonest first. */
   upcoming(customerId: string): Appointment[] {
     requireCustomer(customerId);
-    return this.#load()
+    return this.#file.load()
       .filter((held) => held.customerId === customerId && !this.#isOver(held))
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map((held) => this.#view(held));
@@ -229,25 +233,28 @@ export class Calendar {
   /** True when any appointment, past or upcoming, holds this customer's id. */
   hasAppointments(customerId: string): boolean {
     requireCustomer(customerId);
-    return this.#load().some((held) => held.customerId === customerId);
+    return this.#file.load().some((held) => held.customerId === customerId);
   }
 
   /** Erases the customer's finished appointments and returns how many there were. Upcoming ones stay. */
   forgetPast(customerId: string): number {
     requireCustomer(customerId);
-    const appointments = this.#load();
+    const appointments = this.#file.load();
     const kept = appointments.filter((held) => held.customerId !== customerId || !this.#isOver(held));
-    if (kept.length < appointments.length) this.#save(kept);
+    if (kept.length < appointments.length) this.#file.save(kept);
     return appointments.length - kept.length;
   }
 
-  #refuse(appointments: StoredAppointment[], start: number, end: number): Refusal | undefined {
+  #refuse(appointments: StoredAppointment[], start: number, end: number, ownerApproved = false): Refusal | undefined {
     if (start < this.#clock()) return { status: "in_the_past" };
     const periods = this.#openPeriods(this.#zone.toLocal(start).date);
-    if (!periods.some(({ opens, closes }) => opens <= start && end <= closes)) {
-      return { status: "outside_hours", ownerMayApprove: this.ownerMayApproveOutsideHours };
+    const withinHours = ownerApproved || periods.some(({ opens, closes }) => opens <= start && end <= closes);
+    const clash = findClash(appointments, start, end);
+    // The owner is not asked about a time that is taken anyway.
+    if (!withinHours && !(clash && this.ownerMayApproveOutsideHours)) {
+      return { status: "outside_hours", ownerMayApprove: this.ownerMayApproveOutsideHours, start };
     }
-    return findClash(appointments, start, end) && { status: "taken" };
+    return clash && { status: "taken" };
   }
 
   #slot(start: number): Slot {
@@ -299,42 +306,6 @@ export class Calendar {
     const service = this.services.find((known) => known.id === serviceId)?.name ?? serviceId;
     return { id, serviceId, service, ...this.#zone.toLocal(Date.parse(start)), endTime: this.#zone.toLocal(Date.parse(end)).time };
   }
-
-  /** Read on every call, so two Calendar objects over the same file also agree. */
-  #load(): StoredAppointment[] {
-    let text: string;
-    try {
-      text = readFileSync(this.#filePath, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
-    try {
-      const { business, appointments } = JSON.parse(text);
-      if (business !== this.#profile.id) throw new Error(`it belongs to "${business}", not "${this.#profile.id}"`);
-      if (!Array.isArray(appointments) || !appointments.every(isStoredAppointment)) throw new Error("an appointment is not valid");
-      return appointments;
-    } catch (error) {
-      // JSON.parse quotes the file in its message, which would put customer ids in a log.
-      const reason = error instanceof Error && !(error instanceof SyntaxError || error instanceof TypeError) ? error.message : "it is damaged";
-      throw new Error(`Cannot use the calendar file ${this.#filePath}: ${reason}. Restore or move it; it was not changed.`);
-    }
-  }
-
-  /** Writes a new file and renames it into place, so a crash leaves the old calendar or the new one, never half. */
-  #save(appointments: StoredAppointment[]): void {
-    const temporary = `${this.#filePath}.tmp`;
-    try {
-      mkdirSync(dirname(this.#filePath), { recursive: true, mode: 0o700 });
-      rmSync(temporary, { force: true });
-      const content = JSON.stringify({ business: this.#profile.id, appointments }, null, 2);
-      writeFileSync(temporary, content, { mode: 0o600, flag: "wx", flush: true });
-      renameSync(temporary, this.#filePath);
-    } catch (error) {
-      // The message may reach the model, so it leaves out the file path.
-      throw new Error("The calendar could not be saved, so nothing changed", { cause: error });
-    }
-  }
 }
 
 function findClash(appointments: StoredAppointment[], start: number, end: number): StoredAppointment | undefined {
@@ -343,12 +314,6 @@ function findClash(appointments: StoredAppointment[], start: number, end: number
 
 function times(start: number, length: number): { start: string; end: string } {
   return { start: new Date(start).toISOString(), end: new Date(start + length).toISOString() };
-}
-
-/** Short, because the model has to repeat it. */
-function newId(appointments: StoredAppointment[]): string {
-  const id = randomUUID().slice(0, 8);
-  return appointments.some((held) => held.id === id) ? newId(appointments) : id;
 }
 
 function checkTime(time: string): void {

@@ -91,19 +91,13 @@ test("the model cannot reach another customer's appointment", async (t) => {
   assert.deepEqual(times(calendar, "ana"), ["2027-01-05 10:00"]);
 });
 
-test("outside opening hours nothing is booked, and the result depends on the profile", async (t) => {
-  const turns = () => [book("2027-01-09", "10:00"), echo, findSlots(TUESDAY, { earliest: "20:00" }), echo];
-  const approvable = setup(t, turns());
-  const strict = setup(t, turns(), { ...clinic, ownerApproval: [] });
+test("outside opening hours nothing is booked, and without a queue nobody is said to be asked", async (t) => {
+  const { calendar, model, say } = setup(t, [book("2027-01-09", "10:00"), echo, findSlots(TUESDAY, { earliest: "20:00" }), echo]);
   for (const message of ["Saturday at 10?", "Tuesday night?"]) {
-    assert.deepEqual(JSON.parse(await approvable.say("ana", "c1", message)), {
-      status: "needs_owner_approval", note: "Outside opening hours. Nothing was booked and the owner was not asked.",
-    });
-    assert.deepEqual(JSON.parse(await strict.say("ana", "c1", message)), {
-      status: "not_available", note: "Outside opening hours. Nothing was booked.",
-    });
+    assert.deepEqual(JSON.parse(await say("ana", "c1", message)), { status: "not_available", note: "Outside opening hours. Nothing was booked." });
   }
-  assert.deepEqual(times(approvable.calendar, "ana"), []);
+  assert.deepEqual(times(calendar, "ana"), []);
+  assert.doesNotMatch(promptOf(model.requests[0]), /Requests to the owner/);
 });
 
 test("an invalid date from the model books nothing and can be corrected in the same reply", async (t) => {

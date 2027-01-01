@@ -81,7 +81,7 @@ async function open(t: TestContext) {
   const memory = new CustomerMemory(join(dir, "memory.json"));
   const agent = createFrontDeskAgent({ memory, businessName: "Happy Paws" });
   const server = createFrontDeskServer({
-    businesses: [{ id: "shop", name: "Happy Paws", memory, agent }], agentIsSample: false, approvals: createSampleApprovals(), logError: () => undefined,
+    businesses: [{ id: "shop", name: "Happy Paws", memory, agent, approvals: createSampleApprovals() }], agentIsSample: false, logError: () => undefined,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
